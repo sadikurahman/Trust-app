@@ -9,3 +9,8 @@ Sahajjokari (helper) phone set korar niyom
 3. Oi phone-e Settings > Nirapotta > Admin PIN set korun (apni nijer jonno, kauke bolben na), tarpor "Sahajjokari PIN" set kore sahajjokari-ke dien.
 4. Sahajjokari oi PIN diye dhukle shudhu scan o bitoron confirm korte parbe.
 5. Bitoron shesh hole sahajjokari Backup pathabe; apni Settings > "Merge korun" diye nijer phone-e mishie nin.
+
+iPhone / onno phone-e QR scan
+- Notun card-er QR-e ekta link ache. iPhone-er normal Camera app diye QR scan korle app khule jabe ebong shathe shathe member verify hoye jabe.
+- Android Chrome-e app-er bhitorer "Camera chalu korun" button-o kaj kore.
+- Purono (shudhu ID-wala) QR-o app-er bhitor theke scan kora jay.
