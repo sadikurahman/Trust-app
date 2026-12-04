@@ -293,6 +293,7 @@ body[data-route=select] .nav{display:none}
   .pt{font-size:14pt;margin:6px 0 4px}.pmeta{display:flex;gap:16px;flex-wrap:wrap;font-size:10pt;margin-bottom:8px;color:#222}
   .ptable{width:100%;border-collapse:collapse;font-size:10pt}.ptable th,.ptable td{border:1px solid #555;padding:4px 6px;text-align:left;vertical-align:middle}
   .ptable th{background:#e3f1ec;font-weight:700}.ptable thead{display:table-header-group}.ptable tr{page-break-inside:avoid}.ptable .sg{width:28%;height:11mm}.ptable .r{text-align:right}
+  .psec{font-size:12pt;margin:10px 0 4px;color:#0b2a22;page-break-after:avoid}
   .ph-td{width:14mm}.ph-td img{width:13mm;height:13mm;object-fit:cover;display:block}
   .psign{display:flex;justify-content:space-around;margin-top:22mm;font-size:10pt}.psign span{border-top:1px solid #000;padding-top:3px;min-width:42mm;text-align:center}
   .pfoot{text-align:center;font-size:9pt;color:#666;margin-top:8mm}
@@ -310,6 +311,8 @@ body[data-route=select] .nav{display:none}
 .vh i{width:10px;height:10px;border-radius:50%;background:#bbb;flex:none}.vh.ok i{background:var(--ok)}.vh.warn i{background:var(--amber)}
 .vh>div{flex:1;min-width:0}.vh b{display:block;font-size:14px;line-height:1.3}.vh small{color:var(--muted);font-size:12px}.vh .tag{flex:none}
 .vsheet .btn.xl[data-act=deliver],.vsheet .btn.xl[data-act=addDeliver]{position:sticky;bottom:-8px;z-index:2;box-shadow:0 -10px 14px 4px #fff,0 6px 16px rgba(27,107,85,.28)}
+
+body.helper .nav{display:none}body.helper #app{padding-bottom:28px}body.helper .fab{display:none}
 </style>
 </head>
 <body data-route="home">
@@ -637,22 +640,29 @@ body[data-route=select] .nav{display:none}
   function cleanText(s) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); }
 
   /* ---- Validation ---- */
+  function last4(s) { var d = normNid(s); return d ? d.slice(-4) : ''; }
+  function ident(m) { return [m.name, m.father, m.village].map(function (x) { return cleanText(x).toLowerCase(); }).join('|'); }
   function validateMember(f, members, selfId) {
     var errs = {};
     if (!cleanText(f.name)) errs.name = 'সদস্যের নাম লিখুন';
     var nid = normNid(f.nid);
-    if (!nid) errs.nid = 'NID / জন্মনিবন্ধন নম্বর লিখুন';
-    else if (nid.length < 8) errs.nid = 'নম্বরটি খুব ছোট (কমপক্ষে ৮ অঙ্ক)';
-    else {
-      var dup = members.find(function (m) { return m.nid === nid && m.id !== selfId; });
-      if (dup) errs.nid = 'এই নম্বর আগেই নিবন্ধিত: ' + dup.name + ' (' + dup.id + ')';
-    }
+    if (nid && nid.length < 4) errs.nid = 'কমপক্ষে ৪ অঙ্ক দিন, অথবা ঘরটি ফাঁকা রাখুন';
     if (!cleanText(f.village)) errs.village = 'গ্রাম / ঠিকানা লিখুন';
     var ph = normPhone(f.phone);
     if (ph && ph.replace(/\D/g, '').length < 10) errs.phone = 'মোবাইল নম্বর সঠিক নয়';
     return errs;
   }
-  function nidWarning(nid) { var l = normNid(nid).length; return l && l !== 10 && l !== 13 && l !== 17 ? 'সাধারণত NID ১০, ১৩ বা ১৭ অঙ্কের হয়' : ''; }
+  /* soft duplicate check: returns possible same persons (never blocks) */
+  function findPossibleDup(f, members, selfId) {
+    var key = ident(f), ph = normPhone(f.phone).replace(/\D/g, ''), n4 = last4(f.nid), nm = cleanText(f.name).toLowerCase(), vl = cleanText(f.village).toLowerCase();
+    return members.filter(function (m) {
+      if (m.id === selfId || m.status === 'archived') return false;
+      if (ident(m) === key) return true;
+      if (ph.length >= 10 && normPhone(m.phone).replace(/\D/g, '') === ph) return true;
+      if (n4 && m.nid4 === n4 && cleanText(m.name).toLowerCase() === nm && cleanText(m.village).toLowerCase() === vl) return true;
+      return false;
+    });
+  }
 
   /* ---- Look up a member from scanner / typed text ---- */
   function findMember(input, members) {
@@ -662,7 +672,8 @@ body[data-route=select] .nav{display:none}
     var digits = t.replace(/[^0-9]/g, '');
     if (digits && digits === t.replace(/\s/g, '')) {
       if (digits.length <= 6) { var n = parseInt(digits, 10); var byN = members.find(function (x) { return x.n === n; }); if (byN) return byN; }
-      return members.find(function (x) { return x.nid === digits; }) || null;
+      if (digits.length >= 10) return members.find(function (x) { return x.phone && normPhone(x.phone).replace(/\D/g, '') === digits; }) || null;
+      return null;
     }
     return null;
   }
@@ -670,7 +681,7 @@ body[data-route=select] .nav{display:none}
     var t = enD(q).toLowerCase().trim(); if (!t) return [];
     var parts = t.split(/\s+/), out = [];
     for (var i = 0; i < members.length && out.length < (limit || 20); i++) {
-      var m = members[i], hay = (m.name + ' ' + m.father + ' ' + m.village + ' ' + m.nid + ' ' + m.phone + ' ' + m.id).toLowerCase();
+      var m = members[i], hay = (m.name + ' ' + m.father + ' ' + m.village + ' ' + (m.nid4 || '') + ' ' + m.phone + ' ' + m.id).toLowerCase();
       if (parts.every(function (p) { return hay.indexOf(p) >= 0; })) out.push(m);
     }
     return out;
@@ -709,7 +720,7 @@ body[data-route=select] .nav{display:none}
   var HEAD = {
     name: ['name', 'full name', 'নাম', 'সদস্যের নাম', 'সদস্যের পূর্ণ নাম', 'পূর্ণ নাম'],
     father: ['father', 'father/husband', 'husband', 'পিতা', 'পিতা / স্বামীর নাম', 'পিতা/স্বামীর নাম', 'পিতা / স্বামী', 'পিতা/স্বামী', 'পিতার নাম', 'স্বামীর নাম'],
-    nid: ['nid', 'nid number', 'এনআইডি', 'এন আই ডি', 'nid নম্বর', 'জন্মনিবন্ধন', 'জন্ম নিবন্ধন', 'nid / জন্মনিবন্ধন নম্বর'],
+    nid: ['nid', 'nid (ঐচ্ছিক)', 'nid (শেষ ৪)', 'nid (শেষ ৪ অঙ্ক)', 'nid number', 'এনআইডি', 'এন আই ডি', 'nid নম্বর', 'জন্মনিবন্ধন', 'জন্ম নিবন্ধন', 'nid / জন্মনিবন্ধন নম্বর'],
     village: ['village', 'address', 'গ্রাম', 'ঠিকানা', 'গ্রাম ও ঠিকানা', 'গ্রাম / ঠিকানা'],
     phone: ['phone', 'mobile', 'মোবাইল', 'ফোন', 'মোবাইল নম্বর'],
     family: ['family', 'family members', 'পরিবারের সদস্য সংখ্যা', 'সদস্য সংখ্যা', 'পরিবার'],
@@ -725,30 +736,31 @@ body[data-route=select] .nav{display:none}
   /* returns {rows:[{name,...}], missingCols:[...], badRows:n} */
   function readMemberCSV(text) {
     var rows = parseCSV(text);
-    if (rows.length < 2) return { rows: [], missingCols: ['name', 'nid', 'village'], badRows: 0, headerOk: false };
-    var cols = rows[0].map(mapHeader), missing = ['name', 'nid', 'village'].filter(function (k) { return cols.indexOf(k) < 0; });
+    if (rows.length < 2) return { rows: [], missingCols: ['name', 'village'], badRows: 0, headerOk: false };
+    var cols = rows[0].map(mapHeader), missing = ['name', 'village'].filter(function (k) { return cols.indexOf(k) < 0; });
     var out = [], bad = 0;
     if (missing.length) return { rows: [], missingCols: missing, badRows: 0, headerOk: false };
     for (var i = 1; i < rows.length; i++) {
       var o = {};
       cols.forEach(function (k, j) { if (k) o[k] = cleanText(rows[i][j]); });
-      if (!o.name || !normNid(o.nid) || !o.village) { bad++; continue; }
+      if (!o.name || !o.village) { bad++; continue; }
+      o.nid4 = last4(o.nid); delete o.nid;
       out.push(o);
     }
     return { rows: out, missingCols: [], badRows: bad, headerOk: true };
   }
-  var CSV_SAMPLE = 'নাম,পিতা / স্বামীর নাম,NID,গ্রাম ও ঠিকানা,মোবাইল,পরিবারের সদস্য সংখ্যা,শ্রেণি,পরিচয়ের সূত্র,মন্তব্য\r\n' +
+  var CSV_SAMPLE = 'নাম,পিতা / স্বামীর নাম,NID (ঐচ্ছিক),গ্রাম ও ঠিকানা,মোবাইল,পরিবারের সদস্য সংখ্যা,শ্রেণি,পরিচয়ের সূত্র,মন্তব্য\r\n' +
     'রহিমা বেগম,মৃত আব্দুল করিম,1234567890,পূর্ব পাড়া,01711000000,4,বিধবা / স্বামীহীনা,ইউপি সদস্য,\r\n';
 
   /* ---- Backup merge ---- */
   function maxSerial(members) { return members.reduce(function (a, m) { return Math.max(a, m.n || 0); }, 0); }
   function planMerge(local, inc) {
     var byNid = {}, byId = {};
-    local.members.forEach(function (m) { byNid[m.nid] = m; byId[m.id] = m; });
+    local.members.forEach(function (m) { byNid[ident(m)] = m; byId[m.id] = m; });
     var idMap = {}, nextN = maxSerial(local.members), st = { newMembers: 0, updMembers: 0, newCamps: 0, newDist: 0, updDist: 0, newFund: 0 };
     var outM = [], taken = {};
     (inc.members || []).forEach(function (im) {
-      var same = byNid[im.nid];
+      var same = byNid[ident(im)];
       if (same) { idMap[im.id] = same.id; if ((im.updatedAt || 0) > (same.updatedAt || 0)) { var u = Object.assign({}, im, { id: same.id, n: same.n }); outM.push(u); st.updMembers++; } return; }
       var m = Object.assign({}, im);
       if (byId[m.id] || taken[m.id]) { nextN++; m.n = nextN; m.id = memberId(nextN); while (byId[m.id] || taken[m.id]) { nextN++; m.n = nextN; m.id = memberId(nextN); } }
@@ -820,9 +832,9 @@ body[data-route=select] .nav{display:none}
   root.Core = {
     CATS: CATS, TYPES: TYPES, MONTHS: MONTHS, bnD: bnD, enD: enD, bnNum: bnNum, money: money, todayISO: todayISO,
     fmtDate: fmtDate, fmtTime: fmtTime, fmtDateTime: fmtDateTime, uid: uid, memberId: memberId, normNid: normNid,
-    normPhone: normPhone, cleanText: cleanText, validateMember: validateMember, nidWarning: nidWarning,
+    normPhone: normPhone, cleanText: cleanText, validateMember: validateMember,
     findMember: findMember, searchMembers: searchMembers, parseCSV: parseCSV, toCSV: toCSV, readMemberCSV: readMemberCSV,
-    CSV_SAMPLE: CSV_SAMPLE, planMerge: planMerge, maxSerial: maxSerial, hashPin: hashPin, recentHistory: recentHistory, typeIcon: typeIcon, colorFor: colorFor
+    CSV_SAMPLE: CSV_SAMPLE, planMerge: planMerge, maxSerial: maxSerial, hashPin: hashPin, last4: last4, ident: ident, findPossibleDup: findPossibleDup, recentHistory: recentHistory, typeIcon: typeIcon, colorFor: colorFor
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.Core;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this));
@@ -900,11 +912,11 @@ var logo = function (cls) { return '<img class="logo ' + (cls || '') + '" src="t
 var S = { members: [], campaigns: [], dist: [], fund: [], log: [], settings: {} };
 var X = {};
 var KEYF = { members: 'id', campaigns: 'id', dist: 'key', fund: 'id', log: 'id' };
-var DEFAULTS = { name: 'মাহমুদুল হক ওয়েলফেয়ার ট্রাস্ট', tagline: 'মানবতার সেবায়, মানুষের পাশে', opening: 125750, changes: 0, lastBackup: 0, pinHash: '', pinSalt: '', pinLen: 4, recHash: '' };
+var DEFAULTS = { name: 'মাহমুদুল হক ওয়েলফেয়ার ট্রাস্ট', tagline: 'মানবতার সেবায়, মানুষের পাশে', opening: 125750, changes: 0, lastBackup: 0, pinHash: '', pinSalt: '', pinLen: 4, recHash: '', helperHash: '' };
 
 function reindex() {
-  X.mById = new Map(); X.mByNid = new Map(); X.cById = new Map(); X.dByCid = new Map(); X.dByMid = new Map();
-  S.members.forEach(function (m) { X.mById.set(m.id, m); X.mByNid.set(m.nid, m); });
+  X.mById = new Map(); X.cById = new Map(); X.dByCid = new Map(); X.dByMid = new Map();
+  S.members.forEach(function (m) { X.mById.set(m.id, m); });
   S.campaigns.forEach(function (c) { X.cById.set(c.id, c); });
   S.dist.forEach(function (d) {
     var a = X.dByCid.get(d.cid); if (!a) { a = new Map(); X.dByCid.set(d.cid, a); } a.set(d.mid, d);
@@ -1084,12 +1096,16 @@ function debounce(fn, ms) { var t; return function () { var a = arguments, th = 
 /* ---------- Router ---------- */
 var routes = {}, A = {}, I = {}, CH = {};
 var viewCleanup = null, viewRefresh = null;
+var ROLE = 'admin';
+var ADMIN_ONLY = ['addMember', 'editMember', 'memberRemove', 'memberCard', 'newCampaign', 'campEdit', 'campToggle', 'campDelete', 'addFund', 'editFund', 'delFund', 'wipeAll', 'demoData', 'csvGo', 'csvAnalyze', 'importCSV', 'undoDeliver', 'addDeliver', 'pinSet', 'pinOff', 'helperPinSet', 'helperPinOff', 'backupNow', 'backupShare', 'printCamp', 'csvCamp', 'printMembers', 'csvMembers', 'printBefore', 'csvBefore', 'printAfter', 'csvAfter', 'printCardsGo', 'printFund', 'toggleSel', 'quickType', 'installApp'];
+function setRole(r) { ROLE = r; document.body.classList.toggle('helper', r === 'helper'); }
 var NAVMAP = { home: 'home', members: 'members', campaigns: 'campaigns', campaign: 'campaigns', select: 'campaigns', distribute: 'distribute' };
 function view(html) { $('#view').innerHTML = html; }
 function go(h) { if (location.hash === '#' + h) route(); else location.hash = '#' + h; }
 function route() {
   if (viewCleanup) { try { viewCleanup(); } catch (e) { } viewCleanup = null; }
   removeSheet(); sheetPushed = false; viewRefresh = null;
+  if (ROLE === 'helper' && !/^#distribute/.test(location.hash)) { location.replace('#distribute'); }
   var h =(location.hash || '#home').slice(1), parts = h.split('/').map(decodeURIComponent), name = parts.shift();
   if (!routes[name]) name = 'home';
   var tab = NAVMAP[name] || 'more';
@@ -1101,7 +1117,9 @@ function route() {
 window.addEventListener('hashchange', route);
 document.addEventListener('click', function (e) {
   var el = e.target.closest('[data-act]');
-  if (el && A[el.dataset.act]) A[el.dataset.act](el, e);
+  if (!el || !A[el.dataset.act]) return;
+  if (ROLE === 'helper' && ADMIN_ONLY.indexOf(el.dataset.act) >= 0) { toast('এটি শুধু অ্যাডমিন করতে পারবেন', 'err'); return; }
+  A[el.dataset.act](el, e);
 });
 document.addEventListener('input', function (e) { var el = e.target.closest('[data-in]'); if (el && I[el.dataset.in]) I[el.dataset.in](el, e); });
 document.addEventListener('change', function (e) { var el = e.target.closest('[data-ch]'); if (el && CH[el.dataset.ch]) CH[el.dataset.ch](el, e); });
@@ -1181,7 +1199,7 @@ function memberRow(m, o) {
   o = o || {};
   return '<div class="mrow ' + (o.cls || '') + '" data-act="' + (o.act || 'openMember') + '" data-id="' + esc(m.id) + '">' + (o.left || '') + avatar(m) +
     '<div class="mi"><b>' + esc(m.name) + '</b><span>' + esc((m.father ? m.father + ' · ' : '') + m.village) + '</span>' +
-    '<div class="tags"><span class="tag id">' + esc(m.id) + '</span>' + (m.cat ? '<span class="tag cat">' + esc(m.cat) + '</span>' : '') + (m.status === 'archived' ? '<span class="tag mute">আর্কাইভ</span>' : '') + (o.tags || '') + '</div></div>' +
+    '<div class="tags"><span class="tag id">' + esc(m.id) + '</span>' + (m.cat && ROLE === 'admin' ? '<span class="tag cat">' + esc(m.cat) + '</span>' : '') + (m.status === 'archived' ? '<span class="tag mute">আর্কাইভ</span>' : '') + (o.tags || '') + '</div></div>' +
     (o.right === undefined ? ic('chevron', 'chev') : o.right) + '</div>';
 }
 function filteredMembers() {
@@ -1192,7 +1210,7 @@ function filteredMembers() {
     if (MF.chip === 'nophoto' && m.photo) return false;
     if (MF.chip === 'never' && (X.dByMid.get(m.id) || []).some(function (d) { return d.delAt; })) return false;
     if (parts.length) {
-      var hay = (m.name + ' ' + m.father + ' ' + m.village + ' ' + m.nid + ' ' + m.phone + ' ' + m.id).toLowerCase();
+      var hay = (m.name + ' ' + m.father + ' ' + m.village + ' ' + (m.nid4 || '') + ' ' + m.phone + ' ' + m.id).toLowerCase();
       if (!parts.every(function (p) { return hay.indexOf(p) >= 0; })) return false;
     }
     return true;
@@ -1214,7 +1232,7 @@ function renderMembersList() {
 routes.members = function () {
   MF.shown = 60;
   view(pageHead('সদস্য', 'মোট ' + bnNum(activeMembers().length) + ' জন', { right: '<button class="icbtn gold" data-act="addMember" aria-label="নতুন সদস্য">' + ic('plus') + '</button>' }) +
-    '<div class="page"><div class="searchbar">' + ic('search') + '<input id="mq" data-in="mq" type="search" placeholder="নাম, NID, গ্রাম বা আইডি লিখুন" value="' + esc(MF.q) + '" autocomplete="off"></div>' +
+    '<div class="page"><div class="searchbar">' + ic('search') + '<input id="mq" data-in="mq" type="search" placeholder="নাম, গ্রাম, মোবাইল বা আইডি লিখুন" value="' + esc(MF.q) + '" autocomplete="off"></div>' +
     '<div class="chips" id="mchips"></div><div id="mlist"></div></div><button class="fab" data-act="addMember" aria-label="নতুন নিবন্ধন">' + ic('user-plus') + '</button>');
   viewRefresh = function () { renderMembersList(); var h = $('.top-t p'); if (h) h.textContent = 'মোট ' + bnNum(activeMembers().length) + ' জন'; };
   renderMembersList();
@@ -1239,7 +1257,7 @@ function openMemberSheet(id) {
     '<button class="btn ghost sm" data-act="editMember" data-id="' + esc(m.id) + '">' + ic('edit') + 'সম্পাদনা</button>' +
     '<button class="btn ghost sm" data-act="memberCard" data-id="' + esc(m.id) + '">' + ic('print') + 'কার্ড</button></div>' +
     '<div class="msh-qr"><div class="qrbox">' + QR.svg(m.id, { margin: 1 }) + '</div><small>এই QR স্ক্যান করলেই সদস্য যাচাই হবে</small></div>' +
-    '<dl class="kv">' + kv('পিতা / স্বামী', m.father) + kv('NID / জন্মনিবন্ধন', m.nid) + kv('গ্রাম ও ঠিকানা', m.village) + kv('মোবাইল', m.phone) +
+    '<dl class="kv">' + kv('পিতা / স্বামী', m.father) + kv('NID (শেষ ৪ অঙ্ক)', m.nid4 ? bnD(m.nid4) : '') + kv('গ্রাম ও ঠিকানা', m.village) + kv('মোবাইল', m.phone) +
     kv('পরিবারের সদস্য', m.family ? bnNum(m.family) + ' জন' : '') + kv('পরিচয়ের সূত্র', m.ref) + kv('মন্তব্য', m.note) + kv('নিবন্ধন', fmtDate(m.createdAt)) + '</dl>' +
     '<h4 class="sh-h">সহায়তার ইতিহাস</h4>' +
     (hist.length ? '<div class="hist">' + hist.map(function (x) {
@@ -1280,14 +1298,14 @@ function openMemberForm(id) {
   var m = id ? X.mById.get(id) : null, v = m || {};
   formPhoto = m ? (m.photo || null) : null;
   var el = openSheet('<form id="mform" class="form" novalidate autocomplete="off"><div class="sh-head"><h3>' + (m ? 'সদস্যের তথ্য সম্পাদনা' : 'নতুন নিবন্ধন') + '</h3><button type="button" class="icbtn" data-act="closeSheet" aria-label="বন্ধ">' + ic('x') + '</button></div>' +
-    (m ? '' : '<p class="note">' + ic('info') + 'একজন সদস্য একবারই নিবন্ধিত হবেন। একই NID নম্বর আগে নিবন্ধিত থাকলে নতুন নিবন্ধন গ্রহণ করা হবে না।</p>') +
+    (m ? '' : '<p class="note">' + ic('info') + 'একজন সদস্য একবারই নিবন্ধিত হবেন। একই নাম-ঠিকানা বা মোবাইল আগে থাকলে অ্যাপ সতর্ক করবে। NID ঐচ্ছিক — দিলেও শুধু শেষ ৪ অঙ্ক সেভ হয়, পুরো নম্বর কোথাও রাখা হয় না।</p>') +
     '<div class="phrow"><div id="phbox" class="phbox">' + (formPhoto ? '<img src="' + formPhoto + '" alt="">' : ic('camera')) + '</div><div class="phbtns">' +
     '<label class="btn ghost sm">' + ic('camera') + 'ক্যামেরা<input type="file" accept="image/*" capture="environment" hidden data-ch="mphoto"></label>' +
     '<label class="btn ghost sm">গ্যালারি<input type="file" accept="image/*" hidden data-ch="mphoto"></label>' +
     '<button type="button" class="btn ghost sm" id="phdel" data-act="photoDel" ' + (formPhoto ? '' : 'hidden') + '>মুছুন</button></div></div>' +
     ff('name', 'সদস্যের পূর্ণ নাম <i>*</i>', '<input class="input" name="name" value="' + esc(v.name || '') + '" placeholder="যেমন: রহিমা বেগম">') +
     ff('father', 'পিতা / স্বামীর নাম', '<input class="input" name="father" value="' + esc(v.father || '') + '">') +
-    ff('nid', 'NID / জন্মনিবন্ধন নম্বর <i>*</i>', '<input class="input" name="nid" inputmode="numeric" data-in="nidchk" value="' + esc(v.nid || '') + '" placeholder="১০, ১৩ বা ১৭ অঙ্ক">') +
+    ff('nid', 'NID / জন্মনিবন্ধন (ঐচ্ছিক)', '<input class="input" name="nid" inputmode="numeric" value="' + esc(v.nid4 || '') + '" placeholder="খালি রাখতে পারেন">', 'শুধু শেষ ৪ অঙ্ক সেভ হবে — গোপনীয়তার জন্য') +
     ff('village', 'গ্রাম ও ঠিকানা <i>*</i>', '<input class="input" name="village" value="' + esc(v.village || '') + '">') +
     '<div class="row2">' + ff('phone', 'মোবাইল', '<input class="input" name="phone" inputmode="tel" value="' + esc(v.phone || '') + '" placeholder="০১৭XXXXXXXX">') +
     ff('family', 'পরিবারের সদস্য', '<input class="input" name="family" inputmode="numeric" value="' + esc(v.family || '') + '">') + '</div>' +
@@ -1298,16 +1316,8 @@ function openMemberForm(id) {
   var form = $('#mform', el);
   form.dataset.eid = id || '';
   form.addEventListener('submit', function (e) { e.preventDefault(); saveMemberForm(form, id); });
-  form.addEventListener('input', function (e) { var l = e.target.closest('.fld'); if (l && e.target.name !== 'nid') setErr(form, l.dataset.k, ''); });
+  form.addEventListener('input', function (e) { var l = e.target.closest('.fld'); if (l) setErr(form, l.dataset.k, ''); });
 }
-I.nidchk = function (el) {
-  var form = el.closest('form'), val = el.value;
-  var id = form.dataset.editId || null;
-  var errs = Core.validateMember({ name: 'x', nid: val, village: 'x' }, S.members, form.dataset.eid || null);
-  var warn = Core.nidWarning(val);
-  setErr(form, 'nid', val ? (errs.nid && errs.nid.indexOf('আগেই') >= 0 ? errs.nid : '') : '');
-  var l = $('[data-k="nid"] .hint', form); if (l) l.textContent = !errs.nid && warn ? warn : '';
-};
 CH.mphoto = function (el) {
   var f = el.files && el.files[0]; if (!f) return;
   resizeImage(f, 256).then(function (u) { formPhoto = u; $('#phbox').innerHTML = '<img src="' + u + '" alt="">'; $('#phdel').hidden = false; }).catch(function () { toast('ছবি পড়া যায়নি', 'err'); });
@@ -1321,8 +1331,14 @@ function saveMemberForm(form, id) {
   ['name', 'nid', 'village', 'phone'].forEach(function (k) { setErr(form, k, errs[k] || ''); });
   var first = Object.keys(errs)[0];
   if (first) { var l = $('[data-k="' + first + '"]', form); if (l) l.scrollIntoView({ block: 'center', behavior: 'smooth' }); buzz(60); return; }
+  var dups = Core.findPossibleDup(f, S.members, id);
+  if (dups.length && !form.dataset.dupOk) {
+    var d0 = dups[0];
+    confirmBox('আগেই নিবন্ধিত থাকতে পারেন', 'একই রকম সদস্য পাওয়া গেছে: <b>' + esc(d0.name) + '</b> (' + esc(d0.id) + (d0.village ? ', ' + esc(d0.village) : '') + ')' + (dups.length > 1 ? ' ও আরও ' + bnNum(dups.length - 1) + ' জন' : '') + '।<br>এঁরা কি একই ব্যক্তি?', { ok: 'না, আলাদা — যোগ করুন', cancel: 'হ্যাঁ, বাতিল' }).then(function (ok) { if (ok) { form.dataset.dupOk = '1'; saveMemberForm(form, id); } });
+    return;
+  }
   var fam = parseInt(enD(f.family), 10);
-  var data = { name: f.name, father: f.father, nid: normNid(f.nid), village: f.village, phone: Core.normPhone(f.phone), family: isNaN(fam) ? 0 : fam, cat: f.cat, ref: f.ref, note: f.note, photo: formPhoto };
+  var data = { name: f.name, father: f.father, nid4: Core.last4(f.nid), village: f.village, phone: Core.normPhone(f.phone), family: isNaN(fam) ? 0 : fam, cat: f.cat, ref: f.ref, note: f.note, photo: formPhoto };
   if (id) {
     var m = Object.assign({}, X.mById.get(id), data);
     upsert('members', m); logAct('সদস্যের তথ্য হালনাগাদ: ' + m.name);
@@ -1438,7 +1454,7 @@ function selList(c) {
     if (SF.chip === 'unsel' && d) return false;
     if (SF.chip === 'new' || SF.chip === 'prev') { rb = receivedBefore(m.id, c); if (SF.chip === 'new' ? rb : !rb) return false; }
     if (SF.cat && m.cat !== SF.cat) return false;
-    if (parts.length) { var hay = (m.name + ' ' + m.father + ' ' + m.village + ' ' + m.nid + ' ' + m.phone + ' ' + m.id).toLowerCase(); if (!parts.every(function (p) { return hay.indexOf(p) >= 0; })) return false; }
+    if (parts.length) { var hay = (m.name + ' ' + m.father + ' ' + m.village + ' ' + (m.nid4 || '') + ' ' + m.phone + ' ' + m.id).toLowerCase(); if (!parts.every(function (p) { return hay.indexOf(p) >= 0; })) return false; }
     return true;
   }).sort(function (a, b) { return a.n - b.n; });
 }
@@ -1511,14 +1527,14 @@ routes.distribute = function (id) {
   var c = (id && X.cById.get(id) && X.cById.get(id).status !== 'closed' && X.cById.get(id)) || (D.cid && X.cById.get(D.cid) && X.cById.get(D.cid).status !== 'closed' && X.cById.get(D.cid)) || camps[0];
   D.cid = c.id;
   var canScan = ('BarcodeDetector' in window) && navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
-  view(pageHead('বিতরণ যাচাই', 'QR স্ক্যান বা আইডি লিখে নিশ্চিত করুন') + '<div class="page">' +
+  view(pageHead('বিতরণ যাচাই', ROLE === 'helper' ? 'সাহায্যকারী মোড' : 'QR স্ক্যান বা আইডি লিখে নিশ্চিত করুন', ROLE === 'helper' ? { right: '<button class="icbtn light" data-act="lockNow" aria-label="লক করুন">' + ic('lock') + '</button>' } : {}) + '<div class="page">' +
     '<select class="input campsel" data-ch="dcamp">' + camps.map(function (x) { return '<option value="' + esc(x.id) + '" ' + (x.id === c.id ? 'selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select>' +
     '<div class="card dstat" id="dstat"></div>' +
     '<div class="scanbox" id="scanbox"><video id="cam" playsinline muted></video><div class="frame"><i></i><i></i><i></i><i></i></div>' +
     '<div class="scan-idle">' + ic('scan', 'big') + (canScan ? '<b>সদস্যের QR কার্ড স্ক্যান করুন</b><button class="btn gold" data-act="scanStart">' + ic('camera') + 'ক্যামেরা চালু করুন</button>' :
-      '<b>এই ব্রাউজারে ক্যামেরা স্ক্যান নেই</b><small>নিচে আইডি, NID বা নাম লিখে যাচাই করুন (Android Chrome-এ স্ক্যান চলবে)</small>') + '</div>' +
+      '<b>এই ব্রাউজারে ক্যামেরা স্ক্যান নেই</b><small>নিচে আইডি বা নাম লিখে যাচাই করুন (Android Chrome-এ স্ক্যান চলবে)</small>') + '</div>' +
     '<button class="icbtn stopbtn" data-act="scanStop" aria-label="বন্ধ">' + ic('x') + '</button></div>' +
-    '<form id="dform" class="dform" autocomplete="off"><div class="searchbar">' + ic('search') + '<input id="dq" data-in="dq" placeholder="আইডি (MHT-0001), NID বা নাম লিখুন" enterkeyhint="search"></div></form>' +
+    '<form id="dform" class="dform" autocomplete="off"><div class="searchbar">' + ic('search') + '<input id="dq" data-in="dq" placeholder="আইডি (MHT-0001), নাম বা মোবাইল লিখুন" enterkeyhint="search"></div></form>' +
     '<div id="dres"></div><div class="sec"><h2>সর্বশেষ বিতরণ</h2></div><div id="drecent"></div></div>');
   $('#dform').addEventListener('submit', function (e) {
     e.preventDefault(); var q = $('#dq').value.trim(); if (!q) return;
@@ -1561,11 +1577,13 @@ function showVerify(mid) {
     return '<div class="vh ' + HS[h.st][0] + '"><i></i><div><b>' + esc(h.c.name) + '</b><small>' + (h.at ? fmtDate(h.at) : esc(TYPES[h.c.type] || '')) + '</small></div><span class="tag ' + HS[h.st][0] + '">' + HS[h.st][1] + '</span></div>';
   }).join('') : '<p class="muted-c">আগের কোনো কার্যক্রম নেই — এটাই প্রথম</p>') + '</div>';
   var body = '<div class="vf ' + H[0] + '"><span class="vf-i">' + ic(H[2]) + '</span><b>' + H[1] + '</b></div>' +
-    '<div class="vbody">' + avatar(m, 'xl') + '<h2>' + esc(m.name) + '</h2><div class="tags c"><span class="tag id">' + esc(m.id) + '</span>' + (m.cat ? '<span class="tag cat">' + esc(m.cat) + '</span>' : '') + '</div>' +
-    '<dl class="kv">' + kv('পিতা / স্বামী', m.father) + kv('গ্রাম', m.village) + kv('পরিবারের সদস্য', m.family ? bnNum(m.family) + ' জন' : '') + kv('NID (শেষ ৪ অঙ্ক)', m.nid ? bnD(m.nid.slice(-4)) : '') + '</dl></div>' + histHtml;
+    '<div class="vbody">' + avatar(m, 'xl') + '<h2>' + esc(m.name) + '</h2><div class="tags c"><span class="tag id">' + esc(m.id) + '</span>' + (m.cat && ROLE === 'admin' ? '<span class="tag cat">' + esc(m.cat) + '</span>' : '') + '</div>' +
+    '<dl class="kv">' + kv('পিতা / স্বামী', m.father) + kv('গ্রাম', m.village) + (ROLE === 'admin' ? kv('পরিবারের সদস্য', m.family ? bnNum(m.family) + ' জন' : '') + kv('NID (শেষ ৪ অঙ্ক)', m.nid4 ? bnD(m.nid4) : '') : '') + '</dl></div>' + histHtml;
   if (k === 'ok') body += '<input class="input" id="proxy" placeholder="অন্য কেউ নিলে তার নাম (ঐচ্ছিক)" autocomplete="off"><button class="btn primary xl" data-act="deliver" data-id="' + esc(m.id) + '">' + ic('check') + 'বিতরণ নিশ্চিত করুন</button>';
-  if (k === 'done') body += '<div class="vdone">' + ic('clock') + '<div><b>' + fmtDateTime(d.delAt) + '</b>' + (d.proxy ? '<small>গ্রহণকারী: ' + esc(d.proxy) + '</small>' : '') + '</div></div><button class="btn danger-ghost block" data-act="undoDeliver" data-id="' + esc(m.id) + '">ভুল হলে বিতরণ বাতিল করুন</button>';
-  if (k === 'no' && !arch) body += (st.quota && st.sel >= st.quota ? '<p class="muted-c c">কোটা পূর্ণ (' + bnNum(st.quota) + ') — যুক্ত করা যাবে না</p>' : '<button class="btn gold xl" data-act="addDeliver" data-id="' + esc(m.id) + '">তালিকায় যুক্ত করে বিতরণ করুন</button>');
+  if (k === 'done' && ROLE === 'helper') body += '<div class="vdone">' + ic('clock') + '<div><b>' + fmtDateTime(d.delAt) + '</b>' + (d.proxy ? '<small>গ্রহণকারী: ' + esc(d.proxy) + '</small>' : '') + '</div></div>';
+  else if (k === 'done') body += '<div class="vdone">' + ic('clock') + '<div><b>' + fmtDateTime(d.delAt) + '</b>' + (d.proxy ? '<small>গ্রহণকারী: ' + esc(d.proxy) + '</small>' : '') + '</div></div><button class="btn danger-ghost block" data-act="undoDeliver" data-id="' + esc(m.id) + '">ভুল হলে বিতরণ বাতিল করুন</button>';
+  if (k === 'no' && !arch && ROLE === 'helper') body += '<p class="muted-c c">তালিকায় নেই — অ্যাডমিনকে জানান</p>';
+  else if (k === 'no' && !arch) body += (st.quota && st.sel >= st.quota ? '<p class="muted-c c">কোটা পূর্ণ (' + bnNum(st.quota) + ') — যুক্ত করা যাবে না</p>' : '<button class="btn gold xl" data-act="addDeliver" data-id="' + esc(m.id) + '">তালিকায় যুক্ত করে বিতরণ করুন</button>');
   body += '<button class="btn ghost block" data-act="closeSheet">বন্ধ করুন</button>';
   if (k === 'ok') { beep(true); buzz(30); } else { beep(false); buzz([70, 40, 70]); }
   openSheet('<div class="vsheet">' + body + '</div>');
@@ -1574,8 +1592,8 @@ A.deliver = function (el) {
   var c = X.cById.get(D.cid), m = X.mById.get(el.dataset.id), d = c && m ? getDist(c.id, m.id) : null;
   if (!d || d.delAt) return;
   var proxy = cleanText(($('#proxy') || {}).value);
-  d.delAt = Date.now(); if (proxy) d.proxy = proxy;
-  upsert('dist', d); logAct('বিতরণ: ' + m.name + ' — ' + c.name + (proxy ? ' (গ্রহণকারী: ' + proxy + ')' : ''));
+  d.delAt = Date.now(); d.by = ROLE; if (proxy) d.proxy = proxy;
+  upsert('dist', d); logAct('বিতরণ' + (ROLE === 'helper' ? ' (সাহায্যকারী)' : '') + ': ' + m.name + ' — ' + c.name + (proxy ? ' (গ্রহণকারী: ' + proxy + ')' : ''));
   beep(true); buzz([30, 30, 30]); closeSheet(); toast(m.name + ' — বিতরণ সম্পন্ন', 'ok'); refreshDist();
 };
 A.undoDeliver = function (el) {
@@ -1665,6 +1683,9 @@ routes.reports = function (id) {
   view(pageHead('রিপোর্ট ও তালিকা', 'কার্যক্রম অনুযায়ী রিপোর্ট, প্রিন্ট ও PDF') + '<div class="page">' +
     '<select class="input campsel" data-ch="rcamp">' + camps.map(function (x) { return '<option value="' + esc(x.id) + '" ' + (x.id === c.id ? 'selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select>' +
     '<div class="card cstat"><div class="g4"><div><b>' + (st.quota ? bnNum(st.quota) : '∞') + '</b><span>কোটা</span></div><div><b>' + bnNum(st.sel) + '</b><span>নির্বাচিত</span></div><div class="okc2"><b>' + bnNum(st.del) + '</b><span>বিতরণ হয়েছে</span></div><div class="wc2"><b>' + bnNum(st.left) + '</b><span>বাকি</span></div></div>' + progressBar(st.sel, st.del, st.quota) + '</div>' +
+    '<div class="sec"><h2>বিতরণের আগে</h2></div><div class="card form"><p class="muted-c">ছবি, আইডি, নাম, ঠিকানা, মোবাইল ও "কার পরিচয়ে চিনি" সহ নির্বাচিত সবার তালিকা।</p><div class="row2"><button class="btn primary" data-act="printBefore">' + ic('print') + 'PDF</button><button class="btn ghost" data-act="csvBefore">' + ic('download') + 'CSV</button></div></div>' +
+    '<div class="sec"><h2>বিতরণের পরে</h2></div><div class="card form"><p class="muted-c">কে কে পেয়েছেন (সময় সহ) আর কে কে পাননি — দুটো আলাদা অংশে।</p><div class="row2"><button class="btn gold" data-act="printAfter">' + ic('print') + 'PDF</button><button class="btn ghost" data-act="csvAfter">' + ic('download') + 'CSV</button></div></div>' +
+    '<div class="sec"><h2>স্বাক্ষর শিট ও অন্যান্য</h2></div>' +
     '<div class="card form"><div class="fld"><span class="fl">কোন তালিকা?</span><div class="seg col">' +
     [['sel', 'নির্বাচিত সবাই (স্বাক্ষর শিট)'], ['done', 'বিতরণ হয়েছে (বিতরণ রিপোর্ট)'], ['pend', 'এখনো বাকি']].map(function (o) { return '<label><input type="radio" name="scope" value="' + o[0] + '" ' + (R.scope === o[0] ? 'checked' : '') + ' data-ch="rscope"><span>' + o[1] + '</span></label>'; }).join('') + '</div></div>' +
     '<label class="chkline"><input type="checkbox" id="rphoto" ' + (R.photo ? 'checked' : '') + ' data-ch="rphoto"><span>তালিকায় ছবি দেখান</span></label>' +
@@ -1694,8 +1715,8 @@ A.csvCamp = function () {
   var c = X.cById.get(R.cid); if (!c) return;
   var rows = campRows(c, R.scope);
   if (!rows.length) { toast('এই তালিকায় কেউ নেই', 'err'); return; }
-  var out = [['ক্রম', 'আইডি', 'নাম', 'পিতা/স্বামী', 'NID', 'গ্রাম', 'মোবাইল', 'শ্রেণি', 'অবস্থা', 'বিতরণের সময়', 'গ্রহণকারী']];
-  rows.forEach(function (r, i) { var m = r.m; out.push([i + 1, m.id, m.name, m.father, m.nid, m.village, m.phone, m.cat, r.d.delAt ? 'বিতরণ হয়েছে' : 'বাকি', r.d.delAt ? isoDT(r.d.delAt) : '', r.d.proxy || '']); });
+  var out = [['ক্রম', 'আইডি', 'নাম', 'পিতা/স্বামী', 'NID (শেষ ৪)', 'গ্রাম', 'মোবাইল', 'শ্রেণি', 'অবস্থা', 'বিতরণের সময়', 'গ্রহণকারী']];
+  rows.forEach(function (r, i) { var m = r.m; out.push([i + 1, m.id, m.name, m.father, m.nid4 || '', m.village, m.phone, m.cat, r.d.delAt ? 'বিতরণ হয়েছে' : 'বাকি', r.d.delAt ? isoDT(r.d.delAt) : '', r.d.proxy || '']); });
   csvDownload(c.name + '.csv', out); toast('CSV ডাউনলোড হয়েছে', 'ok');
 };
 A.printMembers = function () {
@@ -1707,8 +1728,8 @@ A.printMembers = function () {
 };
 A.csvMembers = function () {
   var list = activeMembers().sort(function (a, b) { return a.n - b.n; });
-  var out = [['আইডি', 'নাম', 'পিতা / স্বামীর নাম', 'NID', 'গ্রাম ও ঠিকানা', 'মোবাইল', 'পরিবারের সদস্য সংখ্যা', 'শ্রেণি', 'পরিচয়ের সূত্র', 'মন্তব্য']];
-  list.forEach(function (m) { out.push([m.id, m.name, m.father, m.nid, m.village, m.phone, m.family || '', m.cat, m.ref, m.note]); });
+  var out = [['আইডি', 'নাম', 'পিতা / স্বামীর নাম', 'NID (শেষ ৪)', 'গ্রাম ও ঠিকানা', 'মোবাইল', 'পরিবারের সদস্য সংখ্যা', 'শ্রেণি', 'পরিচয়ের সূত্র', 'মন্তব্য']];
+  list.forEach(function (m) { out.push([m.id, m.name, m.father, m.nid4 || '', m.village, m.phone, m.family || '', m.cat, m.ref, m.note]); });
   csvDownload('সদস্য-তালিকা.csv', out); toast('CSV ডাউনলোড হয়েছে', 'ok');
 };
 
@@ -1812,13 +1833,68 @@ A.printFund = function () {
     '<table class="ptable"><thead><tr><th>তারিখ</th><th>বিবরণ</th><th>আয়</th><th>ব্যয়</th><th>জের</th></tr></thead><tbody>' + rows + '</tbody></table>' + printSign());
 };
 
+
+/* ---------- Before / After distribution reports ---------- */
+function reportCamp() { var c = X.cById.get(R.cid); if (!c) { toast('কার্যক্রম বেছে নিন', 'err'); return null; } return c; }
+function rptMeta(c, extra) {
+  return '<span>কার্যক্রম: ' + esc(TYPES[c.type] || '') + '</span><span>তারিখ: ' + fmtDate(c.date) + '</span>' + (c.item ? '<span>সহায়তা: ' + esc(c.item) + '</span>' : '') + (extra || '');
+}
+function thumb(m) { return m.photo ? '<img src="' + m.photo + '">' : ''; }
+A.printBefore = function () {
+  var c = reportCamp(); if (!c) return; var rows = campRows(c, 'sel');
+  if (!rows.length) { toast('এই কার্যক্রমে কাউকে নির্বাচন করা হয়নি', 'err'); return; }
+  var body = rows.map(function (r, i) {
+    var m = r.m;
+    return '<tr><td>' + bnNum(i + 1) + '</td><td class="ph-td">' + thumb(m) + '</td><td>' + esc(m.id) + '</td><td><b>' + esc(m.name) + '</b></td><td>' + esc(m.father) + '</td><td>' + esc(m.village) + '</td><td>' + esc(m.phone) + '</td><td>' + esc(m.ref) + '</td></tr>';
+  }).join('');
+  doPrint(c.name + ' - বিতরণের আগে',
+    printHead(c.name + ' — বিতরণের আগে', rptMeta(c, '<span>নির্বাচিত: ' + bnNum(rows.length) + ' জন</span>' + (c.quota ? '<span>কোটা: ' + bnNum(c.quota) + '</span>' : ''))) +
+    '<table class="ptable"><thead><tr><th>ক্রম</th><th>ছবি</th><th>আইডি</th><th>নাম</th><th>পিতা / স্বামী</th><th>গ্রাম</th><th>মোবাইল</th><th>কার পরিচয়ে চিনি</th></tr></thead><tbody>' + body + '</tbody></table>' + printSign());
+};
+A.csvBefore = function () {
+  var c = reportCamp(); if (!c) return; var rows = campRows(c, 'sel');
+  if (!rows.length) { toast('এই কার্যক্রমে কাউকে নির্বাচন করা হয়নি', 'err'); return; }
+  var out = [['কার্যক্রম', 'রিপোর্ট', 'ক্রম', 'আইডি', 'নাম', 'পিতা/স্বামী', 'গ্রাম', 'মোবাইল', 'পরিবারের সদস্য', 'শ্রেণি', 'কার পরিচয়ে চিনি']];
+  rows.forEach(function (r, i) { var m = r.m; out.push([c.name, 'বিতরণের আগে', i + 1, m.id, m.name, m.father, m.village, m.phone, m.family || '', m.cat, m.ref]); });
+  csvDownload(c.name + ' - বিতরণের আগে.csv', out); toast('CSV ডাউনলোড হয়েছে', 'ok');
+};
+function splitRows(c) {
+  var rows = campRows(c, 'sel');
+  var got = rows.filter(function (r) { return r.d.delAt; }).sort(function (a, b) { return a.d.delAt - b.d.delAt; });
+  var not = rows.filter(function (r) { return !r.d.delAt; });
+  return { got: got, not: not, all: rows };
+}
+A.printAfter = function () {
+  var c = reportCamp(); if (!c) return; var sp = splitRows(c);
+  if (!sp.all.length) { toast('এই কার্যক্রমে কাউকে নির্বাচন করা হয়নি', 'err'); return; }
+  var extraCount = sp.got.filter(function (r) { return r.d.extra; }).length;
+  var gotBody = sp.got.map(function (r, i) {
+    var m = r.m; return '<tr><td>' + bnNum(i + 1) + '</td><td class="ph-td">' + thumb(m) + '</td><td>' + esc(m.id) + '</td><td><b>' + esc(m.name) + '</b></td><td>' + esc(m.village) + '</td><td>' + fmtDateTime(r.d.delAt) + '</td><td>' + esc(r.d.proxy || 'নিজে') + '</td></tr>';
+  }).join('') || '<tr><td colspan="7" style="text-align:center">কেউ এখনো পাননি</td></tr>';
+  var notBody = sp.not.map(function (r, i) {
+    var m = r.m; return '<tr><td>' + bnNum(i + 1) + '</td><td class="ph-td">' + thumb(m) + '</td><td>' + esc(m.id) + '</td><td><b>' + esc(m.name) + '</b></td><td>' + esc(m.village) + '</td><td>' + esc(m.phone) + '</td><td>' + esc(m.ref) + '</td></tr>';
+  }).join('') || '<tr><td colspan="7" style="text-align:center">সবাই পেয়েছেন</td></tr>';
+  doPrint(c.name + ' - বিতরণের পরে',
+    printHead(c.name + ' — বিতরণের পরে', rptMeta(c, '<span>মোট নির্বাচিত: ' + bnNum(sp.all.length) + '</span><span>পেয়েছেন: ' + bnNum(sp.got.length) + '</span><span>পাননি: ' + bnNum(sp.not.length) + '</span>' + (extraCount ? '<span>তালিকার বাইরে যুক্ত: ' + bnNum(extraCount) + '</span>' : ''))) +
+    '<h3 class="psec">ক) যারা পেয়েছেন (' + bnNum(sp.got.length) + ' জন)</h3><table class="ptable"><thead><tr><th>ক্রম</th><th>ছবি</th><th>আইডি</th><th>নাম</th><th>গ্রাম</th><th>বিতরণের সময়</th><th>গ্রহণকারী</th></tr></thead><tbody>' + gotBody + '</tbody></table>' +
+    '<h3 class="psec">খ) যারা পাননি (' + bnNum(sp.not.length) + ' জন)</h3><table class="ptable"><thead><tr><th>ক্রম</th><th>ছবি</th><th>আইডি</th><th>নাম</th><th>গ্রাম</th><th>মোবাইল</th><th>কার পরিচয়ে চিনি</th></tr></thead><tbody>' + notBody + '</tbody></table>' + printSign());
+};
+A.csvAfter = function () {
+  var c = reportCamp(); if (!c) return; var sp = splitRows(c);
+  if (!sp.all.length) { toast('এই কার্যক্রমে কাউকে নির্বাচন করা হয়নি', 'err'); return; }
+  var out = [['কার্যক্রম', 'রিপোর্ট', 'ক্রম', 'আইডি', 'নাম', 'পিতা/স্বামী', 'গ্রাম', 'মোবাইল', 'কার পরিচয়ে চিনি', 'অবস্থা', 'বিতরণের তারিখ ও সময়', 'গ্রহণকারী', 'তালিকার বাইরে যুক্ত']];
+  sp.got.forEach(function (r, i) { var m = r.m; out.push([c.name, 'বিতরণের পরে', i + 1, m.id, m.name, m.father, m.village, m.phone, m.ref, 'পেয়েছেন', isoDT(r.d.delAt), r.d.proxy || 'নিজে', r.d.extra ? 'হ্যাঁ' : '']); });
+  sp.not.forEach(function (r, i) { var m = r.m; out.push([c.name, 'বিতরণের পরে', i + 1, m.id, m.name, m.father, m.village, m.phone, m.ref, 'পাননি', '', '', '']); });
+  csvDownload(c.name + ' - বিতরণের পরে.csv', out); toast('CSV ডাউনলোড হয়েছে', 'ok');
+};
+
 ;
 /* ================= Settings, backup, import, PIN lock, init ================= */
 var deferredInstall = null;
 window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); deferredInstall = e; });
 
 function buildBackup() {
-  var s = Object.assign({}, S.settings); ['pinHash', 'pinSalt', 'recHash', 'pinLen', 'changes', 'lastBackup'].forEach(function (k) { delete s[k]; });
+  var s = Object.assign({}, S.settings); ['pinHash', 'pinSalt', 'recHash', 'helperHash', 'pinLen', 'changes', 'lastBackup'].forEach(function (k) { delete s[k]; });
   return { app: 'mht-trust', v: 2, exportedAt: Date.now(), settings: s, members: S.members, campaigns: S.campaigns, dist: S.dist, fund: S.fund, log: S.log.slice(0, 300) };
 }
 function markBackedUp() { S.settings.lastBackup = Date.now(); S.settings.changes = 0; saveSettings(); }
@@ -1862,7 +1938,7 @@ CH.restoreFile = function (el) {
       if (!ok) return;
       return Promise.all(['members', 'campaigns', 'dist', 'fund', 'log'].map(function (s) { return DB.clear(s); })).then(function () {
         S.members = b.members; S.campaigns = b.campaigns; S.dist = b.dist; S.fund = b.fund; S.log = b.log.sort(function (a, c) { return c.ts - a.ts; });
-        var keep = {}; ['pinHash', 'pinSalt', 'recHash', 'pinLen'].forEach(function (k) { keep[k] = S.settings[k]; });
+        var keep = {}; ['pinHash', 'pinSalt', 'recHash', 'helperHash', 'pinLen'].forEach(function (k) { keep[k] = S.settings[k]; });
         S.settings = Object.assign({}, DEFAULTS, b.settings || {}, keep, { changes: 0, lastBackup: Date.now() });
         return Promise.all([DB.putMany('members', S.members), DB.putMany('campaigns', S.campaigns), DB.putMany('dist', S.dist), DB.putMany('fund', S.fund), DB.putMany('log', S.log), saveSettings()]);
       }).then(function () { reindex(); logAct('ব্যাকআপ থেকে ডেটা ফিরিয়ে আনা হয়েছে'); toast('ডেটা ফিরিয়ে আনা হয়েছে', 'ok'); go('home'); });
@@ -1874,7 +1950,7 @@ CH.mergeFile = function (el) {
   readFileText(f).then(function (t) {
     var b = parseBackup(t); if (!b) { toast('এটি সঠিক ব্যাকআপ ফাইল নয়', 'err'); return; }
     var plan = Core.planMerge({ members: S.members, campaigns: S.campaigns, dist: S.dist, fund: S.fund }, b), s = plan.stats;
-    return confirmBox('ডেটা মার্জ করবেন?', 'এই ফাইল থেকে যুক্ত হবে: <b>' + bnNum(s.newMembers) + '</b> নতুন সদস্য, <b>' + bnNum(s.newCamps) + '</b> নতুন কার্যক্রম, <b>' + bnNum(s.newDist + s.updDist) + '</b> তালিকাভুক্তি/বিতরণ আপডেট, <b>' + bnNum(s.newFund) + '</b> হিসাব।<br>একই NID-র সদস্য ডুপ্লিকেট হবে না; বিতরণ হয়ে থাকলে সেটিই বহাল থাকবে।', { ok: 'মার্জ করুন' }).then(function (ok) {
+    return confirmBox('ডেটা মার্জ করবেন?', 'এই ফাইল থেকে যুক্ত হবে: <b>' + bnNum(s.newMembers) + '</b> নতুন সদস্য, <b>' + bnNum(s.newCamps) + '</b> নতুন কার্যক্রম, <b>' + bnNum(s.newDist + s.updDist) + '</b> তালিকাভুক্তি/বিতরণ আপডেট, <b>' + bnNum(s.newFund) + '</b> হিসাব।<br>একই নাম-পিতা-গ্রামের সদস্য ডুপ্লিকেট হবে না; বিতরণ হয়ে থাকলে সেটিই বহাল থাকবে।', { ok: 'মার্জ করুন' }).then(function (ok) {
       if (!ok) return;
       return Promise.all([putInto('members', plan.members), putInto('campaigns', plan.campaigns), putInto('dist', plan.dist), putInto('fund', plan.fund)]).then(function () {
         reindex(); touch(); logAct('ব্যাকআপ মার্জ: ' + bnNum(s.newMembers) + ' নতুন সদস্য'); toast('মার্জ সম্পন্ন', 'ok'); go('home');
@@ -1888,7 +1964,7 @@ var CSVPLAN = null;
 A.importCSV = function () {
   CSVPLAN = null;
   openSheet('<div class="form"><div class="sh-head"><h3>CSV / Excel থেকে সদস্য ইমপোর্ট</h3><button class="icbtn" data-act="closeSheet" aria-label="বন্ধ">' + ic('x') + '</button></div>' +
-    '<p class="note">' + ic('info') + 'Excel-এ "CSV UTF-8" হিসেবে সংরক্ষণ করুন। প্রথম সারিতে কলামের নাম থাকতে হবে। বাধ্যতামূলক: <b>নাম, NID, গ্রাম ও ঠিকানা</b>। ঐচ্ছিক: পিতা/স্বামীর নাম, মোবাইল, পরিবারের সদস্য সংখ্যা, শ্রেণি, পরিচয়ের সূত্র, মন্তব্য।</p>' +
+    '<p class="note">' + ic('info') + 'Excel-এ "CSV UTF-8" হিসেবে সংরক্ষণ করুন। প্রথম সারিতে কলামের নাম থাকতে হবে। বাধ্যতামূলক: <b>নাম, গ্রাম ও ঠিকানা</b>। ঐচ্ছিক: NID (শুধু শেষ ৪ অঙ্ক রাখা হবে), পিতা/স্বামীর নাম, মোবাইল, পরিবারের সদস্য সংখ্যা, শ্রেণি, পরিচয়ের সূত্র, মন্তব্য।</p>' +
     '<div class="row2"><label class="btn ghost">' + ic('upload') + 'ফাইল বাছুন<input type="file" accept=".csv,.txt,.tsv,text/csv" hidden data-ch="csvfile"></label><button class="btn ghost" data-act="csvSample">' + ic('download') + 'নমুনা ফাইল</button></div>' +
     '<textarea class="input" id="csvtext" rows="6" placeholder="অথবা Excel থেকে কপি করে এখানে পেস্ট করুন"></textarea>' +
     '<button class="btn primary xl" data-act="csvAnalyze">' + ic('search') + 'পরীক্ষা করুন</button><div id="csvres"></div></div>', { full: true });
@@ -1898,15 +1974,15 @@ CH.csvfile = function (el) { var f = el.files && el.files[0]; el.value = ''; if 
 A.csvAnalyze = function () {
   var t = $('#csvtext').value, box = $('#csvres'); if (!t.trim()) { toast('আগে ফাইল বা লেখা দিন', 'err'); return; }
   var r = Core.readMemberCSV(t);
-  if (!r.headerOk) { CSVPLAN = null; box.innerHTML = '<div class="banner bad">' + ic('alert') + '<div><b>কলাম পাওয়া যায়নি</b><small>প্রথম সারিতে এই কলামগুলো লাগবে: নাম, NID, গ্রাম ও ঠিকানা</small></div></div>'; return; }
-  var seen = new Set(S.members.map(function (m) { return m.nid; })), valid = [], dupExist = 0, dupFile = 0, fileSeen = new Set();
+  if (!r.headerOk) { CSVPLAN = null; box.innerHTML = '<div class="banner bad">' + ic('alert') + '<div><b>কলাম পাওয়া যায়নি</b><small>প্রথম সারিতে এই কলামগুলো লাগবে: নাম, গ্রাম ও ঠিকানা</small></div></div>'; return; }
+  var seen = new Set(S.members.map(function (m) { return Core.ident(m); })), valid = [], dupExist = 0, dupFile = 0, fileSeen = new Set();
   r.rows.forEach(function (o) {
-    var nid = normNid(o.nid);
-    if (seen.has(nid)) { if (fileSeen.has(nid)) dupFile++; else dupExist++; return; }
-    seen.add(nid); fileSeen.add(nid); valid.push(o);
+    var k = Core.ident(o);
+    if (seen.has(k)) { if (fileSeen.has(k)) dupFile++; else dupExist++; return; }
+    seen.add(k); fileSeen.add(k); valid.push(o);
   });
   CSVPLAN = valid;
-  box.innerHTML = '<div class="card list sum"><div><span>নতুন যুক্ত হবে</span><b class="gin">' + bnNum(valid.length) + '</b></div><div><span>আগেই নিবন্ধিত (বাদ)</span><b>' + bnNum(dupExist) + '</b></div><div><span>ফাইলে একই NID (বাদ)</span><b>' + bnNum(dupFile) + '</b></div><div><span>তথ্য অসম্পূর্ণ (বাদ)</span><b>' + bnNum(r.badRows) + '</b></div></div>' +
+  box.innerHTML = '<div class="card list sum"><div><span>নতুন যুক্ত হবে</span><b class="gin">' + bnNum(valid.length) + '</b></div><div><span>আগেই নিবন্ধিত (বাদ)</span><b>' + bnNum(dupExist) + '</b></div><div><span>ফাইলে একই নাম-ঠিকানা (বাদ)</span><b>' + bnNum(dupFile) + '</b></div><div><span>তথ্য অসম্পূর্ণ (বাদ)</span><b>' + bnNum(r.badRows) + '</b></div></div>' +
     (valid.length ? '<button class="btn primary xl" data-act="csvGo">' + ic('check') + bnNum(valid.length) + ' জন সদস্য যুক্ত করুন</button>' : '');
 };
 A.csvGo = function () {
@@ -1916,7 +1992,7 @@ A.csvGo = function () {
     n++;
     var fam = parseInt(enD(o.family), 10), cat = CATS.indexOf(o.cat) >= 0 ? o.cat : '', note = o.note || '';
     if (o.cat && !cat) note = (note ? note + ' · ' : '') + 'শ্রেণি: ' + o.cat;
-    added.push({ id: memberId(n), n: n, name: o.name, father: o.father || '', nid: normNid(o.nid), village: o.village, phone: Core.normPhone(o.phone), family: isNaN(fam) ? 0 : fam, cat: cat, ref: o.ref || '', note: note, photo: null, status: 'active', createdAt: now, updatedAt: now });
+    added.push({ id: memberId(n), n: n, name: o.name, father: o.father || '', nid4: o.nid4 || '', village: o.village, phone: Core.normPhone(o.phone), family: isNaN(fam) ? 0 : fam, cat: cat, ref: o.ref || '', note: note, photo: null, status: 'active', createdAt: now, updatedAt: now });
   });
   S.members = S.members.concat(added); reindex(); touch();
   DB.putMany('members', added).then(function () {
@@ -1940,6 +2016,8 @@ routes.settings = function () {
     '<button class="btn ghost block" data-act="importCSV">' + ic('upload') + 'Excel / CSV থেকে সদস্য ইমপোর্ট</button></div>' +
     '<div class="sec"><h2>নিরাপত্তা</h2></div><div class="card form"><div class="bk-st">' + ic('lock') + '<div><b>অ্যাপ পিন: ' + (s.pinHash ? 'চালু' : 'বন্ধ') + '</b><small>পিন অ্যাপ খোলার সময় চাওয়া হবে। এটি দর্শকের হাত থেকে সুরক্ষা — ডেটা এনক্রিপ্ট করা নয়।</small></div></div>' +
     (s.pinHash ? '<div class="row2"><button class="btn ghost" data-act="pinSet">পিন বদলান</button><button class="btn danger-ghost" data-act="pinOff">পিন বন্ধ করুন</button></div>' : '<button class="btn primary block" data-act="pinSet">' + ic('lock') + 'পিন সেট করুন</button>') + '</div>' +
+    '<div class="sec"><h2>সাহায্যকারী মোড</h2></div><div class="card form"><div class="bk-st">' + ic('users') + '<div><b>সাহায্যকারী পিন: ' + (s.helperHash ? 'চালু' : 'বন্ধ') + '</b><small>এই পিন দিয়ে ঢুকলে শুধু QR স্ক্যান ও বিতরণ নিশ্চিত করা যাবে। নিবন্ধন, তথ্য বদল, মোছা, তহবিল, সেটিংস, রিপোর্ট কিছুই দেখা যাবে না; ফোন নম্বর, শ্রেণি ও NID-ও লুকানো। পিনের দৈর্ঘ্য অ্যাডমিন পিনের সমান হবে।</small></div></div>' +
+    (!s.pinHash ? '<p class="muted-c">আগে উপরে অ্যাডমিন পিন চালু করুন।</p>' : s.helperHash ? '<div class="row2"><button class="btn ghost" data-act="helperPinSet">পিন বদলান</button><button class="btn danger-ghost" data-act="helperPinOff">বন্ধ করুন</button></div>' : '<button class="btn primary block" data-act="helperPinSet">' + ic('users') + 'সাহায্যকারী পিন সেট করুন</button>') + '</div>' +
     '<div class="sec"><h2>অ্যাপ</h2></div><div class="card form">' + (deferredInstall ? '<button class="btn gold block" data-act="installApp">' + ic('download') + 'অ্যাপ হিসেবে ইনস্টল করুন</button>' : '') +
     '<div class="kvl"><span>স্টোরেজ</span><b id="stinfo">…</b></div><div class="kvl"><span>সদস্য / কার্যক্রম / তালিকাভুক্তি</span><b>' + bnNum(S.members.length) + ' / ' + bnNum(S.campaigns.length) + ' / ' + bnNum(S.dist.length) + '</b></div></div>' +
     '<div class="sec"><h2>বিপজ্জনক এলাকা</h2></div><div class="card form">' + (!S.members.length ? '<button class="btn ghost block" data-act="demoData">নমুনা ডেটা দিয়ে পরীক্ষা করুন</button>' : '') +
@@ -1967,7 +2045,7 @@ A.demoData = function () {
   var L = ['উদ্দিন', 'খাতুন', 'বেগম', 'মিয়া', 'হোসেন', 'আক্তার', 'শেখ', 'মন্ডল', 'প্রামানিক', 'সরদার'], V = ['পূর্ব পাড়া', 'পশ্চিম পাড়া', 'মধ্য পাড়া', 'উত্তর পাড়া', 'দক্ষিণ পাড়া', 'বাজারপাড়া'];
   var now = Date.now(), ms = [], i;
   for (i = 1; i <= 80; i++) {
-    ms.push({ id: memberId(i), n: i, name: F[(i * 7) % F.length] + ' ' + L[(i * 3) % L.length], father: 'মৃত ' + F[(i * 5) % F.length] + ' ' + L[(i * 11) % L.length], nid: String(1900000000 + i * 7919), village: V[i % V.length], phone: i % 3 ? '017' + String(10000000 + i * 313).slice(0, 8) : '', family: 2 + (i % 6), cat: CATS[i % CATS.length], ref: i % 4 ? '' : 'ইউপি সদস্য', note: '', photo: null, status: 'active', createdAt: now, updatedAt: now });
+    ms.push({ id: memberId(i), n: i, name: F[(i * 7) % F.length] + ' ' + L[(i * 3) % L.length], father: 'মৃত ' + F[(i * 5) % F.length] + ' ' + L[(i * 11) % L.length], nid4: String(1000 + (i * 7919) % 9000), village: V[i % V.length], phone: i % 3 ? '017' + String(10000000 + i * 313).slice(0, 8) : '', family: 2 + (i % 6), cat: CATS[i % CATS.length], ref: i % 4 ? '' : 'ইউপি সদস্য', note: '', photo: null, status: 'active', createdAt: now, updatedAt: now });
   }
   var c1 = { id: uid('C'), name: 'ঈদ বাজার ২০২৫', type: 'eid', year: 2025, date: '2025-03-28', quota: 40, item: 'ঈদ বাজার প্যাকেট', status: 'closed', createdAt: now - 1e9, updatedAt: now };
   var c2 = { id: uid('C'), name: 'ঈদ বাজার ২০২৬', type: 'eid', year: 2026, date: Core.todayISO(), quota: 50, item: 'ঈদ বাজার প্যাকেট', status: 'open', createdAt: now, updatedAt: now };
@@ -1982,6 +2060,13 @@ A.demoData = function () {
 
 /* ---------- PIN & lock ---------- */
 function checkPin(pin) { return Core.hashPin(pin, S.settings.pinSalt).then(function (h) { return h === S.settings.pinHash; }); }
+function checkRole(pin) {
+  return checkPin(pin).then(function (ok) {
+    if (ok) return 'admin';
+    if (!S.settings.helperHash) return null;
+    return Core.hashPin(pin, S.settings.pinSalt + 'h').then(function (h) { return h === S.settings.helperHash ? 'helper' : null; });
+  });
+}
 A.pinSet = function () {
   var el = openSheet('<form id="pform" class="form" autocomplete="off"><div class="sh-head"><h3>অ্যাপ পিন সেট করুন</h3><button type="button" class="icbtn" data-act="closeSheet" aria-label="বন্ধ">' + ic('x') + '</button></div>' +
     ff('p1', 'নতুন পিন (৪–৬ অঙ্ক)', '<input class="input big c" name="p1" type="password" inputmode="numeric" maxlength="6">') + ff('p2', 'আবার লিখুন', '<input class="input big c" name="p2" type="password" inputmode="numeric" maxlength="6">') +
@@ -2004,13 +2089,13 @@ A.pinOff = function () {
     if (p === null) return;
     checkPin(enD(p)).then(function (ok) {
       if (!ok) { toast('পিন ভুল', 'err'); return; }
-      S.settings.pinHash = ''; S.settings.recHash = ''; saveSettings(); toast('পিন বন্ধ করা হয়েছে'); routes.settings();
+      S.settings.pinHash = ''; S.settings.recHash = ''; S.settings.helperHash = ''; saveSettings(); toast('পিন বন্ধ করা হয়েছে'); routes.settings();
     });
   });
 };
 var LK = { v: '', fails: 0, until: 0 };
 function showLock() {
-  var l = $('#lock'); if (!l) return; stopScan(); closeSheet();
+  var l = $('#lock'); if (!l) return; stopScan(); closeSheet(); setRole('locked');
   LK.v = ''; l.hidden = false; document.body.classList.add('locked');
   l.innerHTML = '<div class="lock-in">' + logo('lg') + '<h2>' + esc(S.settings.name) + '</h2><p>পিন দিয়ে অ্যাপ খুলুন</p><div class="dots" id="ldots"></div><div class="pad">' +
     [1, 2, 3, 4, 5, 6, 7, 8, 9].map(function (k) { return '<button data-act="lkey" data-k="' + k + '">' + bnD(k) + '</button>'; }).join('') +
@@ -2019,15 +2104,15 @@ function showLock() {
   drawDots();
 }
 function drawDots() { var d = $('#ldots'); if (!d) return; var n = S.settings.pinLen || 4, h = ''; for (var i = 0; i < n; i++) h += '<i class="' + (i < LK.v.length ? 'on' : '') + '"></i>'; d.innerHTML = h; }
-function unlock() { var l = $('#lock'); l.hidden = true; l.innerHTML = ''; document.body.classList.remove('locked'); LK.fails = 0; }
+function unlock(role) { var l = $('#lock'); l.hidden = true; l.innerHTML = ''; document.body.classList.remove('locked'); LK.fails = 0; setRole(role || 'admin'); route(); }
 A.lkey = function (el) {
   if (Date.now() < LK.until) { toast('কিছুক্ষণ পরে আবার চেষ্টা করুন', 'err'); return; }
   var k = el.dataset.k; buzz(8);
   if (k === 'del') LK.v = LK.v.slice(0, -1); else if (k === 'x') LK.v = ''; else if (LK.v.length < (S.settings.pinLen || 4)) LK.v += k;
   drawDots();
   if (LK.v.length === (S.settings.pinLen || 4)) {
-    checkPin(LK.v).then(function (ok) {
-      if (ok) { unlock(); return; }
+    checkRole(LK.v).then(function (role) {
+      if (role) { unlock(role); return; }
       LK.v = ''; LK.fails++; buzz([80, 40, 80]); var d = $('#ldots'); if (d) { d.classList.add('shake'); setTimeout(function () { d.classList.remove('shake'); }, 400); }
       if (LK.fails >= 5) { LK.until = Date.now() + 20000; LK.fails = 0; toast('৫ বার ভুল — ২০ সেকেন্ড অপেক্ষা করুন', 'err'); }
       drawDots();
@@ -2038,7 +2123,7 @@ A.lockForgot = function () {
   promptBox('রিকভারি কোড', 'পিন সেট করার সময় যে ৮ অঙ্কের রিকভারি কোড পেয়েছিলেন সেটি লিখুন।', { ok: 'যাচাই' }).then(function (c) {
     if (c === null) return;
     Core.hashPin(enD(c).trim(), S.settings.pinSalt + 'r').then(function (h) {
-      if (h === S.settings.recHash) { S.settings.pinHash = ''; S.settings.recHash = ''; saveSettings(); unlock(); toast('পিন বন্ধ হয়েছে — সেটিংসে নতুন পিন দিন', 'ok'); }
+      if (h === S.settings.recHash) { S.settings.pinHash = ''; S.settings.recHash = ''; S.settings.helperHash = ''; saveSettings(); unlock('admin'); toast('পিন বন্ধ হয়েছে — সেটিংসে নতুন পিন দিন', 'ok'); }
       else toast('কোড মেলেনি', 'err');
     });
   });
@@ -2057,6 +2142,9 @@ function boot() {
     S.members = r[0]; S.campaigns = r[1]; S.dist = r[2]; S.fund = r[3]; S.log = r[4].sort(function (a, b) { return b.ts - a.ts; });
     var meta = r[5].filter(function (x) { return x.key === 'settings'; })[0];
     S.settings = Object.assign({}, DEFAULTS, meta ? meta.value : {});
+    var mig = S.members.filter(function (m) { return m.nid !== undefined; });
+    mig.forEach(function (m) { m.nid4 = m.nid4 || Core.last4(m.nid); delete m.nid; });
+    if (mig.length) DB.putMany('members', mig);
     reindex();
     if (navigator.storage && navigator.storage.persist) { try { navigator.storage.persist(); } catch (e) { } }
     if (S.settings.pinHash) showLock();
@@ -2068,6 +2156,28 @@ function boot() {
   });
 }
 boot();
+
+A.helperPinSet = function () {
+  var len = S.settings.pinLen || 4;
+  var el = openSheet('<form id="hform" class="form" autocomplete="off"><div class="sh-head"><h3>সাহায্যকারী পিন</h3><button type="button" class="icbtn" data-act="closeSheet" aria-label="বন্ধ">' + ic('x') + '</button></div>' +
+    '<p class="note">' + ic('info') + 'ঠিক ' + bnNum(len) + ' অঙ্কের পিন দিন, যা অ্যাডমিন পিনের থেকে আলাদা।</p>' +
+    ff('h1', 'সাহায্যকারী পিন', '<input class="input big c" name="h1" type="password" inputmode="numeric" maxlength="' + len + '">') + ff('h2', 'আবার লিখুন', '<input class="input big c" name="h2" type="password" inputmode="numeric" maxlength="' + len + '">') +
+    '<button class="btn primary xl" type="submit">চালু করুন</button></form>');
+  var form = $('#hform', el);
+  form.addEventListener('submit', function (e) {
+    e.preventDefault(); var fd = new FormData(form), a = enD(fd.get('h1')), b = enD(fd.get('h2'));
+    if (a.length !== len || !/^\d+$/.test(a)) { setErr(form, 'h1', bnNum(len) + ' অঙ্কের পিন দিন'); return; }
+    if (a !== b) { setErr(form, 'h2', 'দুটি পিন মেলেনি'); return; }
+    checkPin(a).then(function (same) {
+      if (same) { setErr(form, 'h1', 'অ্যাডমিন পিনের থেকে আলাদা দিন'); return; }
+      Core.hashPin(a, S.settings.pinSalt + 'h').then(function (h) { S.settings.helperHash = h; saveSettings(); closeSheet(); toast('সাহায্যকারী পিন চালু হয়েছে', 'ok'); routes.settings(); });
+    });
+  });
+};
+A.helperPinOff = function () {
+  confirmBox('সাহায্যকারী পিন বন্ধ করবেন?', 'এই পিন দিয়ে আর ঢোকা যাবে না।', { ok: 'বন্ধ করুন', danger: true }).then(function (ok) { if (ok) { S.settings.helperHash = ''; saveSettings(); toast('বন্ধ করা হয়েছে'); routes.settings(); } });
+};
+A.lockNow = function () { showLock(); };
 </script>
 </body>
 </html>

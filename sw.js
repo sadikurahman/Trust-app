@@ -1,4 +1,4 @@
-const V='mht-mx7b673q';
+const V='mht-mx8jxqfj';
 const FILES=['./','index.html','manifest.webmanifest','icon-192.png','icon-512.png','trust-logo.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>Promise.all(FILES.map(f=>c.add(f).catch(()=>{})))).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==V).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});
