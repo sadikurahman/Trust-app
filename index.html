@@ -481,6 +481,13 @@ body.helper .nav{display:none}body.helper #app{padding-bottom:28px}body.helper .
 .bk-k{font-size:6.2pt;font-weight:700;color:var(--n7);letter-spacing:.3px}
 .pwm{position:fixed;left:50%;top:52%;width:125mm;height:125mm;transform:translate(-50%,-50%);opacity:.06;z-index:0;pointer-events:none}
 .pwm img{width:100%;height:100%;object-fit:contain}
+
+/* cloud sync pill */
+.syncpill{position:fixed;right:10px;bottom:calc(92px + var(--safe-b));z-index:60;display:flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;border:0;font:600 12px/1.2 inherit;font-family:inherit;color:#fff;background:rgba(10,34,89,.88);box-shadow:0 4px 14px rgba(10,26,70,.3)}
+.syncpill i{width:8px;height:8px;border-radius:50%;background:#7bd88f}
+.syncpill.pend i{background:#f5b942}.syncpill.off i{background:#9aa6bd}.syncpill.bad i{background:#ff6b5e}.syncpill.busy i{background:#6fb1ff;animation:spb 1s infinite}
+@keyframes spb{50%{opacity:.25}}
+body.helper .syncpill{bottom:14px}body.locked .syncpill,body[data-route=select] .syncpill{display:none}
 </style>
 </head>
 <body data-route="home">
@@ -1120,17 +1127,19 @@ function upsert(store, obj) {
   for (var j = 0; j < arr.length; j++) if (arr[j][k] === obj[k]) { i = j; break; }
   if (i >= 0) arr[i] = obj; else arr.push(obj);
   reindex(); touch();
+  if (typeof Sync !== 'undefined') Sync.mark(store, obj[k]);
   return DB.put(store, obj);
 }
 function removeRec(store, key) {
   var k = KEYF[store], arr = S[store];
   for (var j = 0; j < arr.length; j++) if (arr[j][k] === key) { arr.splice(j, 1); break; }
   reindex(); touch();
+  if (typeof Sync !== 'undefined') Sync.markDel(store, key);
   return DB.del(store, key);
 }
 function logAct(text) {
   var rec = { id: Date.now() + '-' + Math.random().toString(36).slice(2, 5), ts: Date.now(), text: text };
-  S.log.unshift(rec); DB.put('log', rec);
+  S.log.unshift(rec); DB.put('log', rec); if (typeof Sync !== 'undefined') Sync.mark('log', rec.id);
   if (S.log.length > 800) { var old = S.log.splice(700); DB.delMany('log', old.map(function (x) { return x.id; })); }
 }
 function activeMembers() { return S.members.filter(function (m) { return m.status !== 'archived'; }); }
@@ -1290,7 +1299,7 @@ function debounce(fn, ms) { var t; return function () { var a = arguments, th = 
 var routes = {}, A = {}, I = {}, CH = {};
 var viewCleanup = null, viewRefresh = null;
 var ROLE = 'admin';
-var ADMIN_ONLY = ['addMember', 'editMember', 'memberRemove', 'memberCard', 'newCampaign', 'campEdit', 'campToggle', 'campDelete', 'addFund', 'editFund', 'delFund', 'wipeAll', 'demoData', 'csvGo', 'csvAnalyze', 'importCSV', 'undoDeliver', 'addDeliver', 'pinSet', 'pinOff', 'helperPinSet', 'helperPinOff', 'backupNow', 'backupShare', 'printCamp', 'csvCamp', 'printMembers', 'csvMembers', 'printBefore', 'csvBefore', 'printAfter', 'csvAfter', 'printCardsGo', 'printFund', 'toggleSel', 'quickType', 'installApp'];
+var ADMIN_ONLY = ['addMember', 'editMember', 'memberRemove', 'memberCard', 'newCampaign', 'campEdit', 'campToggle', 'campDelete', 'addFund', 'editFund', 'delFund', 'wipeAll', 'demoData', 'csvGo', 'csvAnalyze', 'importCSV', 'undoDeliver', 'addDeliver', 'pinSet', 'pinOff', 'syncLogin', 'syncLogout', 'syncClearConf', 'helperPinSet', 'helperPinOff', 'backupNow', 'backupShare', 'printCamp', 'csvCamp', 'printMembers', 'csvMembers', 'printBefore', 'csvBefore', 'printAfter', 'csvAfter', 'printCardsGo', 'printFund', 'toggleSel', 'quickType', 'installApp'];
 function setRole(r) { ROLE = r; document.body.classList.toggle('helper', r === 'helper'); }
 var NAVMAP = { home: 'home', members: 'members', campaigns: 'campaigns', campaign: 'campaigns', select: 'campaigns', distribute: 'distribute', v: 'distribute' };
 function view(html) { $('#view').innerHTML = html; }
@@ -1317,6 +1326,398 @@ document.addEventListener('click', function (e) {
 document.addEventListener('input', function (e) { var el = e.target.closest('[data-in]'); if (el && I[el.dataset.in]) I[el.dataset.in](el, e); });
 document.addEventListener('change', function (e) { var el = e.target.closest('[data-ch]'); if (el && CH[el.dataset.ch]) CH[el.dataset.ch](el, e); });
 A.closeSheet = function () { closeSheet(); };
+
+;
+/* ================= Cloud sync — Firestore REST + Auth REST (no SDK) =================
+   Offline-first: the phone's IndexedDB stays the working copy. This file only
+   (1) remembers which records changed ("dirty"), (2) pushes them when online,
+   (3) pulls what other phones changed, using a server timestamp field `sat`.      */
+var Sync = (function () {
+  'use strict';
+  var CFG = { apiKey: 'AIzaSyD7LPJ-eKxQWKesf6gme8e8q50IqJ1kgdw', projectId: 'trust-app-3cdf9' };
+  var URL = { auth: 'https://identitytoolkit.googleapis.com/v1', token: 'https://securetoken.googleapis.com/v1/token', fs: 'https://firestore.googleapis.com/v1' };
+  var LAG = 60000;                       /* re-read the last 60s on every pull, so a late-committed doc is never missed */
+  var st = { email: '', refresh: '', role: '', cur: {}, dirty: {}, init: false, conflicts: [], lastOk: 0, cfgPushed: 0, seq: 0 };
+  var idToken = '', tokenExp = 0, running = false, again = false, status = 'off', lastErr = '', timer = null, ticker = null, saveT = null, lastRun = 0;
+  var ADMIN_STORES = ['campaigns', 'members', 'dist', 'fund', 'log'], PULL_ADMIN = ['members', 'campaigns', 'dist', 'fund', 'log', 'meta'], PULL_HELPER = ['members', 'campaigns', 'dist', 'meta'];
+
+  function keyOf(store) { return store === 'meta' ? 'key' : KEYF[store]; }
+  function dbName() { return 'projects/' + CFG.projectId + '/databases/(default)/documents'; }
+
+  /* ---------- persistence of sync bookkeeping ---------- */
+  function save() { clearTimeout(saveT); saveT = setTimeout(function () { DB.put('meta', { key: 'sync', value: st }); }, 300); }
+  function saveNow() { clearTimeout(saveT); return DB.put('meta', { key: 'sync', value: st }); }
+
+  /* ---------- dirty tracking (called from base.js) ---------- */
+  function mark(store, key) { if (store === 'log' || KEYF[store]) { st.dirty[store + '|' + key] = ++st.seq; save(); schedule(2500); render(); } }
+  function markDel(store, key) { if (store === 'log') return; st.dirty[store + '|' + key] = { del: Date.now(), n: ++st.seq }; save(); schedule(2500); render(); }
+  function markMany(store, keys) { keys.forEach(function (k) { st.dirty[store + '|' + k] = ++st.seq; }); save(); schedule(2500); render(); }
+  function markAll() {
+    ['members', 'campaigns', 'dist', 'fund'].forEach(function (s) { S[s].forEach(function (r) { st.dirty[s + '|' + r[KEYF[s]]] = ++st.seq; }); });
+    S.log.slice(0, 300).forEach(function (r) { st.dirty['log|' + r.id] = ++st.seq; });
+    save();
+  }
+  function markAllCfg() { markAll(); S.settings.cfgAt = Date.now(); st.cfgPushed = 0; saveSettings(); save(); }
+  function afterWipe() { st.dirty = {}; st.cur = {}; st.cfgPushed = S.settings.cfgAt || 0; save(); schedule(1500); }
+  function markCfg() { S.settings.cfgAt = Date.now(); saveSettings(); schedule(2500); render(); }
+  function isAllowed(s, isDel) { return st.role === 'admin' || (st.role === 'helper' && ((s === 'dist' && !isDel) || s === 'log')); }
+  function pendingCount() {
+    var n = 0, k, v, i;
+    for (k in st.dirty) { i = k.indexOf('|'); v = st.dirty[k]; if (isAllowed(k.slice(0, i), typeof v === 'object')) n++; }
+    if (st.role === 'admin' && (S.settings.cfgAt || 0) > (st.cfgPushed || 0)) n++;
+    return n;
+  }
+
+  /* ---------- Firestore value encoding ---------- */
+  function enc(v) {
+    if (v === null || v === undefined) return { nullValue: null };
+    var t = typeof v;
+    if (t === 'boolean') return { booleanValue: v };
+    if (t === 'number') { if (!isFinite(v)) return { nullValue: null }; return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v }; }
+    if (t === 'string') return { stringValue: v };
+    if (Array.isArray(v)) return { arrayValue: { values: v.map(enc) } };
+    var f = {}; Object.keys(v).forEach(function (k) { if (v[k] !== undefined) f[k] = enc(v[k]); });
+    return { mapValue: { fields: f } };
+  }
+  function dec(v) {
+    if (!v) return null;
+    if ('stringValue' in v) return v.stringValue;
+    if ('integerValue' in v) return Number(v.integerValue);
+    if ('doubleValue' in v) return v.doubleValue;
+    if ('booleanValue' in v) return v.booleanValue;
+    if ('timestampValue' in v) return v.timestampValue;
+    if ('arrayValue' in v) return (v.arrayValue.values || []).map(dec);
+    if ('mapValue' in v) return decFields(v.mapValue.fields);
+    return null;
+  }
+  function decFields(f) { var o = {}; Object.keys(f || {}).forEach(function (k) { o[k] = dec(f[k]); }); return o; }
+  function toFields(rec) { var f = {}; Object.keys(rec).forEach(function (k) { if (rec[k] !== undefined) f[k] = enc(rec[k]); }); return f; }
+  function idFromName(name) { return name.slice(name.lastIndexOf('/documents/') + 11).split('/').slice(1).join('/'); }
+
+  /* ---------- HTTP ---------- */
+  function http(method, url, body, headers) {
+    var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null, to = ctl ? setTimeout(function () { ctl.abort(); }, 40000) : null;
+    return fetch(url, { method: method, headers: headers || {}, body: body, signal: ctl ? ctl.signal : undefined }).then(function (res) {
+      return res.text().then(function (txt) {
+        var j = null; try { j = JSON.parse(txt); } catch (e) { }
+        if (!res.ok) { var er = (j && j.error) || {}; throw { status: res.status, code: er.status || er.message || '', message: er.message || ('HTTP ' + res.status) }; }
+        return j;
+      });
+    }, function () { throw { net: true, message: 'ইন্টারনেট নেই' }; }).then(function (x) { clearTimeout(to); return x; }, function (e) { clearTimeout(to); throw e; });
+  }
+  function jpost(url, obj, tok) { var h = { 'Content-Type': 'application/json' }; if (tok) h.Authorization = 'Bearer ' + tok; return http('POST', url, JSON.stringify(obj), h); }
+
+  function setToken(id, exp) { idToken = id; tokenExp = Date.now() + (Number(exp) - 90) * 1000; }
+  function refreshToken() {
+    if (!st.refresh) return Promise.reject({ auth: true, message: 'আবার লগইন করুন' });
+    return http('POST', URL.token + '?key=' + CFG.apiKey, 'grant_type=refresh_token&refresh_token=' + encodeURIComponent(st.refresh), { 'Content-Type': 'application/x-www-form-urlencoded' }).then(function (j) {
+      setToken(j.id_token, j.expires_in); if (j.refresh_token && j.refresh_token !== st.refresh) { st.refresh = j.refresh_token; save(); }
+    }, function (e) {
+      if (e && e.status >= 400 && e.status < 500) { st.refresh = ''; idToken = ''; save(); throw { auth: true, message: 'আবার লগইন করুন' }; }
+      throw e;
+    });
+  }
+  function token() { return idToken && Date.now() < tokenExp ? Promise.resolve(idToken) : refreshToken().then(function () { return idToken; }); }
+  function fs(path, obj) {
+    function go() { return token().then(function (t) { return jpost(URL.fs + '/' + dbName() + path, obj, t); }); }
+    return go().catch(function (e) { if (e && e.status === 401) { idToken = ''; return go(); } throw e; });
+  }
+  function loginMsg(e) {
+    var c = String(e && (e.message || e.code) || '');
+    if (e && e.net) return 'ইন্টারনেট নেই';
+    if (/INVALID_LOGIN|INVALID_PASSWORD|EMAIL_NOT_FOUND|INVALID_EMAIL/.test(c)) return 'ইমেইল বা পাসওয়ার্ড ভুল';
+    if (/TOO_MANY/.test(c)) return 'অনেকবার ভুল হয়েছে, কিছুক্ষণ পরে চেষ্টা করুন';
+    if (/USER_DISABLED/.test(c)) return 'এই অ্যাকাউন্ট বন্ধ করা আছে';
+    if (/OPERATION_NOT_ALLOWED|CONFIGURATION/.test(c)) return 'Firebase-এ Email/Password চালু নেই';
+    return 'লগইন হয়নি: ' + c;
+  }
+  function login(email, pw) {
+    return http('POST', URL.auth + '/accounts:signInWithPassword?key=' + CFG.apiKey, JSON.stringify({ email: email, password: pw, returnSecureToken: true }), { 'Content-Type': 'application/json' }).then(function (j) {
+      setToken(j.idToken, j.expiresIn);
+      var changed = st.email && st.email !== email;
+      if (changed) { st.cur = {}; st.role = ''; st.init = false; st.cfgInit = false; }
+      st.email = email; st.refresh = j.refreshToken; save();
+      return detectRole();
+    }).then(function () { if (!st.init) { initMarks(); st.init = true; } return saveNow(); }, function (e) { throw { message: loginMsg(e) }; });
+  }
+  function logout() { st.refresh = ''; idToken = ''; st.role = ''; st.init = false; st.cfgInit = false; st.cur = {}; status = 'off'; clearInterval(ticker); ticker = null; saveNow(); render(); }
+  function detectRole() {
+    return fs(':runQuery', { structuredQuery: { from: [{ collectionId: 'fund' }], limit: 1 } }).then(function () { st.role = 'admin'; }, function (e) {
+      if (e && e.status === 403) { st.role = 'helper'; return; } throw e;
+    });
+  }
+  /* first login on a phone: decide what to upload */
+  function initMarks() {
+    if (st.role === 'admin') markAll();
+    else S.dist.forEach(function (d) { if (d.delAt) st.dirty['dist|' + d.key] = ++st.seq; });
+  }
+
+  /* ---------- PUSH ---------- */
+  function docFor(store, key, v) {
+    if (typeof v === 'object') { var t = { deleted: true, updatedAt: v.del }; t[keyOf(store)] = key; return t; }
+    var arr = S[store], k = KEYF[store];
+    for (var i = 0; i < arr.length; i++) if (arr[i][k] === key) return arr[i];
+    return null;
+  }
+  function writeOf(store, key, rec) {
+    return { update: { name: dbName() + '/' + store + '/' + key, fields: toFields(rec) }, updateTransforms: [{ fieldPath: 'sat', setToServerValue: 'REQUEST_TIME' }] };
+  }
+  function done(items) { items.forEach(function (it) { if (JSON.stringify(st.dirty[it.dk]) === JSON.stringify(it.v)) delete st.dirty[it.dk]; }); save(); }
+  function commitItems(items, bad) {
+    if (!items.length) return Promise.resolve();
+    return fs(':commit', { writes: items.map(function (it) { return it.w; }) }).then(function () { done(items); }, function (e) {
+      if (e && e.status === 403) {
+        if (items.length === 1) { bad.push(items[0]); return; }
+        return items.reduce(function (p, it) { return p.then(function () { return commitItems([it], bad); }); }, Promise.resolve());
+      }
+      throw e;
+    });
+  }
+  function push() {
+    var items = [], keys = Object.keys(st.dirty), i, p = Promise.resolve(), bad = [], count = 0;
+    keys.forEach(function (dk) {
+      var v = st.dirty[dk], i = dk.indexOf('|'), store = dk.slice(0, i), key = dk.slice(i + 1), isDel = typeof v === 'object';
+      if (!isAllowed(store, isDel)) return;
+      var rec = docFor(store, key, v);
+      if (!rec) { delete st.dirty[dk]; return; }
+      items.push({ dk: dk, v: v, store: store, key: key, w: writeOf(store, key, rec) });
+    });
+    var chunkN = { members: 60, campaigns: 200, dist: 250, fund: 200, log: 250 };
+    ADMIN_STORES.forEach(function (s) {
+      var list = items.filter(function (x) { return x.store === s; }), n = chunkN[s];
+      for (i = 0; i < list.length; i += n) (function (c) { p = p.then(function () { count += c.length; return commitItems(c, bad); }); })(list.slice(i, i + n));
+    });
+    return p.then(function () { return pushCfg(); }).then(function () { return bad.length ? resolveBad(bad) : 0; }).then(function (x) { return { pushed: count, fixed: x || 0 }; });
+  }
+  function pushCfg() {
+    if (st.role !== 'admin') return;
+    var at = S.settings.cfgAt || 0; if (at <= (st.cfgPushed || 0)) return;
+    var s = S.settings;
+    return fs(':commit', { writes: [
+      { update: { name: dbName() + '/meta/settings', fields: toFields({ key: 'settings', name: s.name, tagline: s.tagline, cfgAt: at, updatedAt: at }) }, updateTransforms: [{ fieldPath: 'sat', setToServerValue: 'REQUEST_TIME' }] },
+      { update: { name: dbName() + '/fund/_opening', fields: toFields({ id: '_opening', opening: Number(s.opening) || 0, cfgAt: at, updatedAt: at }) }, updateTransforms: [{ fieldPath: 'sat', setToServerValue: 'REQUEST_TIME' }] }
+    ] }).then(function () { st.cfgPushed = at; save(); });
+  }
+  /* server refused some writes (e.g. someone else already delivered): take the server's version */
+  function resolveBad(bad) {
+    return fs(':batchGet', { documents: bad.map(function (b) { return dbName() + '/' + b.store + '/' + b.key; }) }).then(function (res) {
+      var found = {}, ctx = newCtx();
+      (res || []).forEach(function (r) { if (r.found) found[r.found.name] = r.found; });
+      bad.forEach(function (b) {
+        var f = found[dbName() + '/' + b.store + '/' + b.key];
+        if (f) { var rec = decFields(f.fields); delete rec.sat; takeRemote(b.store, b.key, rec, ctx); }
+        delete st.dirty[b.dk];
+      });
+      return finishCtx(ctx).then(function () { return bad.length; });
+    });
+  }
+
+  /* ---------- PULL / merge ---------- */
+  function newCtx() { return { puts: {}, dels: {}, conflicts: [], changed: 0 }; }
+  function mapOf(store, ctx) {
+    ctx.maps = ctx.maps || {};
+    if (!ctx.maps[store]) { var k = KEYF[store], m = new Map(); S[store].forEach(function (x) { m.set(x[k], x); }); ctx.maps[store] = m; }
+    return ctx.maps[store];
+  }
+  function putLocal(store, key, rec, ctx) { mapOf(store, ctx).set(key, rec); (ctx.puts[store] = ctx.puts[store] || {})[key] = rec; ctx.changed++; }
+  function delLocal(store, key, ctx) { mapOf(store, ctx).delete(key); (ctx.dels[store] = ctx.dels[store] || {})[key] = 1; if (ctx.puts[store]) delete ctx.puts[store][key]; ctx.changed++; }
+  /* unconditional: used when server refused our write */
+  function takeRemote(store, key, r, ctx) {
+    var local = mapOf(store, ctx).get(key);
+    if (r.deleted) { if (local) delLocal(store, key, ctx); return; }
+    if (store === 'dist' && local && local.delAt && r.delAt && local.delAt !== r.delAt) ctx.conflicts.push({ key: key, cid: r.cid, mid: r.mid, mine: local.delAt, mineBy: local.by, theirs: r.delAt, theirsBy: r.by });
+    putLocal(store, key, r, ctx);
+  }
+  function applyRemote(store, r, ctx) {
+    var key = r[keyOf(store)]; if (key === undefined || key === null) return;
+    if (store === 'meta') { applyMeta(r); return; }
+    if (store === 'fund' && key === '_opening') { applyOpening(r); return; }
+    var map = mapOf(store, ctx), local = map.get(key), dk = store + '|' + key, dv = st.dirty[dk];
+    var pending = dv !== undefined, pendDel = pending && typeof dv === 'object';
+    if (store === 'log') { if (!local) putLocal(store, key, r, ctx); return; }
+    /* Rule: the server copy is the truth for anything this phone has NOT changed since its last upload.
+       Only records waiting to be uploaded are compared (newer time wins; a real delivery always beats "not delivered"). */
+    if (r.deleted) {
+      if (!local) return;
+      if (pending && !pendDel) {
+        if (store === 'dist' && local.delAt) return;                           /* delivered wins over a removed selection */
+        if ((local.updatedAt || 0) > (r.updatedAt || 0)) return;               /* our unsent edit is newer */
+      }
+      delete st.dirty[dk]; delLocal(store, key, ctx); return;
+    }
+    if (!local) {
+      if (pendDel && dv.del > (r.updatedAt || 0)) return;                      /* we deleted it after this version */
+      delete st.dirty[dk]; putLocal(store, key, r, ctx); return;
+    }
+    if (!pending || pendDel) { delete st.dirty[dk]; if ((r.updatedAt || 0) >= (local.updatedAt || 0) || !pendDel) { putLocal(store, key, r, ctx); } return; }
+    if (store === 'dist') {
+      if (local.delAt && r.delAt && local.delAt !== r.delAt) { takeRemote(store, key, r, ctx); delete st.dirty[dk]; return; }   /* two deliveries: server copy stays */
+      if (local.delAt && !r.delAt) return;                                     /* our delivery not uploaded yet: keep it */
+    }
+    if ((r.updatedAt || 0) > (local.updatedAt || 0)) { delete st.dirty[dk]; putLocal(store, key, r, ctx); }
+  }
+  function applyMeta(r) {
+    if (r.key !== 'settings') return;
+    if ((r.cfgAt || 0) > (S.settings.cfgAt || 0)) {
+      if (r.name) S.settings.name = r.name; if (typeof r.tagline === 'string') S.settings.tagline = r.tagline;
+      S.settings.cfgAt = r.cfgAt; st.cfgPushed = Math.max(st.cfgPushed || 0, r.cfgAt); saveSettings(); st.metaChanged = true;
+    }
+  }
+  function applyOpening(r) {
+    if ((r.cfgAt || 0) > (S.settings.cfgAt || 0) && Number(r.opening) !== Number(S.settings.opening)) { S.settings.opening = Number(r.opening) || 0; saveSettings(); st.metaChanged = true; }
+  }
+  function finishCtx(ctx) {
+    var jobs = [];
+    Object.keys(ctx.maps || {}).forEach(function (s) { S[s] = Array.from(ctx.maps[s].values()); });
+    if (ctx.changed) reindex();
+    Object.keys(ctx.puts).forEach(function (s) { var a = Object.keys(ctx.puts[s]).map(function (k) { return ctx.puts[s][k]; }); if (s !== 'log' || true) jobs.push(DB.putMany(s, a)); });
+    Object.keys(ctx.dels).forEach(function (s) { jobs.push(DB.delMany(s, Object.keys(ctx.dels[s]))); });
+    if (S.log.length > 1) S.log.sort(function (a, b) { return b.ts - a.ts; });
+    ctx.conflicts.forEach(function (c) {
+      var m = X.mById.get(c.mid), cp = X.cById.get(c.cid), nm = (m ? m.name : c.mid) + ' — ' + (cp ? cp.name : '');
+      st.conflicts.unshift({ at: Date.now(), text: nm, mine: c.mine, theirs: c.theirs });
+      logAct('⚠ দুইবার বিতরণ: ' + nm + ' (এই ফোনে ' + fmtDateTime(c.mine) + ', অন্য ফোনে ' + fmtDateTime(c.theirs) + ')');
+    });
+    if (st.conflicts.length > 30) st.conflicts.length = 30;
+    return Promise.all(jobs).then(function () { save(); return ctx; });
+  }
+  function maxIso(a, b) { return !a || b > a ? b : a; }
+  function minusLag(iso) { var t = Date.parse(iso); return isNaN(t) ? '' : new Date(t - LAG).toISOString(); }
+  function pullStore(store, tot) {
+    var maxSat = '', lim = store === 'members' ? 80 : 300, after = null;
+    function page() {
+      var q = { from: [{ collectionId: store }], orderBy: [{ field: { fieldPath: 'sat' }, direction: 'ASCENDING' }, { field: { fieldPath: '__name__' }, direction: 'ASCENDING' }], limit: lim };
+      if (st.cur[store]) q.where = { fieldFilter: { field: { fieldPath: 'sat' }, op: 'GREATER_THAN', value: { timestampValue: st.cur[store] } } };
+      if (after) q.startAt = { values: [{ timestampValue: after.sat }, { referenceValue: after.name }], before: false };
+      if (after) { q.startAt.before = false; }
+      return fs(':runQuery', { structuredQuery: q }).then(function (res) {
+        var docs = (res || []).filter(function (x) { return x.document; }).map(function (x) { return x.document; });
+        var ctx = newCtx(), skipFirst = after ? 1 : 0;
+        docs.forEach(function (d, i) {
+          var r = decFields(d.fields), sat = r.sat; delete r.sat;
+          if (sat) maxSat = maxIso(maxSat, sat);
+          if (after && i === 0 && d.name === after.name) return;
+          applyRemote(store, r, ctx);
+        });
+        tot.read += docs.length;
+        var last = docs[docs.length - 1];
+        return finishCtx(ctx).then(function () {
+          tot.changed += ctx.changed;
+          if (docs.length >= lim && last) { after = { sat: decFields(last.fields).sat, name: last.name }; return page(); }
+        });
+      });
+    }
+    return page().then(function () { if (maxSat) { var c = minusLag(maxSat); if (c > (st.cur[store] || '')) st.cur[store] = c; save(); } });
+  }
+  function pull() {
+    var tot = { read: 0, changed: 0 }, list = st.role === 'admin' ? PULL_ADMIN : PULL_HELPER;
+    return list.reduce(function (p, s) { return p.then(function () { return pullStore(s, tot); }); }, Promise.resolve()).then(function () { return tot; });
+  }
+
+  /* ---------- run ---------- */
+  function run(manual) {
+    if (!st.refresh) return Promise.resolve(false);
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) { setStatus('offline'); return Promise.resolve(false); }
+    if (running) { again = true; return Promise.resolve(false); }
+    running = true; lastRun = Date.now(); setStatus('syncing');
+    return Promise.resolve().then(function () { return st.role ? 0 : token().then(detectRole); })
+      .then(pull).then(function (t) {
+        if (st.role === 'admin' && !st.cfgInit) { st.cfgInit = true; if (!(S.settings.cfgAt > 0)) { S.settings.cfgAt = Date.now(); saveSettings(); } }
+        return t;
+      }).then(function (t) { return push().then(function (p) { return { t: t, p: p }; }); })
+      .then(function (r) {
+        st.lastOk = Date.now(); lastErr = ''; save();
+        setStatus(pendingCount() ? 'pending' : 'ok');
+        if ((r.t.changed || st.metaChanged) && typeof sheetEl !== 'undefined' && !sheetEl && typeof viewRefresh === 'function' && viewRefresh) { try { viewRefresh(); } catch (e) { } }
+        if (st.metaChanged) { st.metaChanged = false; }
+        if (manual) toast(r.t.changed ? 'সিঙ্ক হয়েছে — নতুন তথ্য এসেছে' : 'সিঙ্ক হয়েছে', 'ok');
+        return true;
+      }, function (e) {
+        if (e && e.net) setStatus('offline');
+        else if (e && e.auth) { lastErr = e.message; setStatus('login'); }
+        else { lastErr = (e && (e.message || e.code)) || 'অজানা সমস্যা'; setStatus('error'); }
+        if (manual) toast(status === 'offline' ? 'ইন্টারনেট নেই — পরে সিঙ্ক হবে' : status === 'login' ? 'আবার লগইন করুন' : 'সিঙ্ক হয়নি: ' + lastErr, 'err');
+        return false;
+      }).then(function (ok) { running = false; if (again) { again = false; schedule(1500); } return ok; });
+  }
+  function schedule(ms) { if (!st.refresh) return; clearTimeout(timer); timer = setTimeout(function () { run(false); }, ms); }
+
+  /* ---------- status pill ---------- */
+  function setStatus(s) { status = s; render(); }
+  function label() {
+    var n = pendingCount();
+    if (!st.refresh) return status === 'login' ? ['bad', 'লগইন দরকার'] : null;
+    if (status === 'syncing') return ['busy', 'সিঙ্ক হচ্ছে…'];
+    if (status === 'login') return ['bad', 'আবার লগইন করুন'];
+    if (status === 'error') return ['bad', 'সিঙ্ক সমস্যা' + (n ? ' · ' + bnNum(n) + 'টি বাকি' : '')];
+    if (status === 'offline') return ['off', 'অফলাইন' + (n ? ' · ' + bnNum(n) + 'টি বাকি' : '')];
+    if (n) return ['pend', bnNum(n) + 'টি সিঙ্ক বাকি'];
+    return ['ok', 'সিঙ্ক হয়েছে'];
+  }
+  function render() {
+    if (typeof document === 'undefined') return;
+    var el = document.getElementById('syncpill'), l = label();
+    if (!l) { if (el) el.remove(); return; }
+    if (!el) {
+      el = document.createElement('button'); el.id = 'syncpill'; el.type = 'button'; el.setAttribute('data-act', 'syncNow'); document.body.appendChild(el);
+    }
+    el.className = 'syncpill ' + l[0]; el.innerHTML = '<i></i><span>' + esc(l[1]) + '</span>';
+    var card = document.getElementById('synccard'); if (card) card.outerHTML = cardHtml();
+  }
+
+  /* ---------- settings card ---------- */
+  function cardHtml() {
+    var h = '<div id="synccard" class="card form">';
+    if (!st.refresh) {
+      h += '<div class="bk-st">' + ic('shield') + '<div><b>ক্লাউড সিঙ্ক বন্ধ</b><small>লগইন করলে সব ফোনের তথ্য এক হয়ে যাবে। ইন্টারনেট না থাকলেও অ্যাপ আগের মতোই চলবে।</small></div></div>' +
+        field('ইমেইল', '<input class="input" id="syEmail" type="email" autocomplete="off" autocapitalize="off" value="' + esc(st.email) + '">') +
+        field('পাসওয়ার্ড', '<input class="input" id="syPass" type="password" autocomplete="off">') +
+        '<button class="btn primary block" data-act="syncLogin">' + ic('check') + 'লগইন করে সিঙ্ক চালু করুন</button>';
+    } else {
+      var l = label() || ['', ''], c = st.conflicts || [];
+      h += '<div class="bk-st ' + (l[0] === 'bad' ? 'warn' : '') + '">' + ic('shield') + '<div><b>' + esc(l[1]) + '</b><small>' + esc(st.email) + ' · ' + (st.role === 'admin' ? 'অ্যাডমিন' : st.role === 'helper' ? 'সাহায্যকারী' : '…') +
+        '<br>শেষ সফল সিঙ্ক: ' + (st.lastOk ? fmtDateTime(st.lastOk) : 'এখনো হয়নি') + (lastErr ? '<br>সমস্যা: ' + esc(lastErr) : '') + '</small></div></div>' +
+        '<div class="row2"><button class="btn primary" data-act="syncNow">' + ic('upload') + 'এখনই সিঙ্ক</button><button class="btn danger-ghost" data-act="syncLogout">লগআউট</button></div>';
+      if (c.length) h += '<div class="bk-st warn">' + ic('alert') + '<div><b>দুইবার বিতরণ হয়েছে (' + bnNum(c.length) + ')</b><small>' + c.slice(0, 8).map(function (x) { return esc(x.text); }).join('<br>') + '</small></div></div><button class="btn ghost block" data-act="syncClearConf">দেখেছি, তালিকা পরিষ্কার করুন</button>';
+    }
+    return h + '</div>';
+  }
+  A.syncNow = function () { if (!st.refresh) { toast('আগে সেটিংসে লগইন করুন', 'err'); return; } run(true); };
+  A.syncLogin = function () {
+    var em = cleanText(($('#syEmail') || {}).value).toLowerCase(), pw = ($('#syPass') || {}).value || '';
+    if (!em || !pw) { toast('ইমেইল ও পাসওয়ার্ড দিন', 'err'); return; }
+    var b = $('#synccard .btn.primary'); if (b) { b.disabled = true; b.textContent = 'অপেক্ষা করুন…'; }
+    login(em, pw).then(function () { toast('লগইন হয়েছে — সিঙ্ক শুরু হচ্ছে', 'ok'); startTicker(); setStatus('pending'); render(); run(true); }, function (e) {
+      toast(e.message, 'err'); render();
+    });
+  };
+  A.syncLogout = function () {
+    confirmBox('লগআউট করবেন?', 'এই ফোনে সিঙ্ক বন্ধ হবে। ফোনের ডেটা মুছবে না।', { ok: 'লগআউট', danger: true }).then(function (ok) { if (ok) { logout(); toast('লগআউট হয়েছে'); } });
+  };
+  A.syncClearConf = function () { st.conflicts = []; save(); render(); };
+
+  function startTicker() {
+    if (ticker || typeof setInterval === 'undefined') return;
+    ticker = setInterval(function () { if (st.refresh && (typeof document === 'undefined' || !document.hidden)) run(false); }, 180000);
+  }
+  function init(metaRows) {
+    var row = (metaRows || []).filter(function (x) { return x.key === 'sync'; })[0];
+    if (row && row.value) Object.keys(row.value).forEach(function (k) { st[k] = row.value[k]; });
+    st.dirty = st.dirty || {}; st.cur = st.cur || {}; st.conflicts = st.conflicts || [];
+    if (st.refresh) { status = 'pending'; startTicker(); setTimeout(function () { run(false); }, 1200); }
+    render();
+    if (typeof window !== 'undefined' && window.addEventListener) {
+      window.addEventListener('online', function () { schedule(800); });
+      window.addEventListener('offline', function () { if (st.refresh) setStatus('offline'); });
+      document.addEventListener('visibilitychange', function () { if (!document.hidden && st.refresh && Date.now() - lastRun > 8000) schedule(500); });
+    }
+  }
+  return {
+    init: init, mark: mark, markDel: markDel, markMany: markMany, markAll: markAllCfg, markCfg: markCfg, afterWipe: afterWipe, run: run, login: login, logout: logout,
+    card: cardHtml, loggedIn: function () { return !!st.refresh; }, pendingCount: pendingCount,
+    _st: st, _status: function () { return status; }, _err: function () { return lastErr; }, _cfg: CFG, _url: URL, _enc: enc, _dec: dec, _expire: function () { idToken = ''; }, _flush: saveNow
+  };
+})();
 
 ;
 /* ================= Home / More / Log ================= */
@@ -2150,6 +2551,7 @@ function putInto(store, items) {
   var k = KEYF[store], map = new Map(S[store].map(function (x) { return [x[k], x]; }));
   items.forEach(function (x) { map.set(x[k], x); });
   S[store] = Array.from(map.values());
+  if (typeof Sync !== 'undefined') Sync.markMany(store, items.map(function (x) { return x[k]; }));
   return DB.putMany(store, items);
 }
 CH.restoreFile = function (el) {
@@ -2162,6 +2564,7 @@ CH.restoreFile = function (el) {
         S.members = b.members; S.campaigns = b.campaigns; S.dist = b.dist; S.fund = b.fund; S.log = b.log.sort(function (a, c) { return c.ts - a.ts; });
         var keep = {}; ['pinHash', 'pinSalt', 'recHash', 'helperHash', 'pinLen'].forEach(function (k) { keep[k] = S.settings[k]; });
         S.settings = Object.assign({}, DEFAULTS, b.settings || {}, keep, { changes: 0, lastBackup: Date.now() });
+        if (typeof Sync !== 'undefined' && Sync.loggedIn()) Sync.markAll();
         return Promise.all([DB.putMany('members', S.members), DB.putMany('campaigns', S.campaigns), DB.putMany('dist', S.dist), DB.putMany('fund', S.fund), DB.putMany('log', S.log), saveSettings()]);
       }).then(function () { reindex(); logAct('ব্যাকআপ থেকে ডেটা ফিরিয়ে আনা হয়েছে'); toast('ডেটা ফিরিয়ে আনা হয়েছে', 'ok'); go('home'); });
     });
@@ -2217,6 +2620,7 @@ A.csvGo = function () {
     added.push({ id: memberId(n), n: n, name: o.name, father: o.father || '', rel: o.rel || '', gender: o.gender || '', nid4: o.nid4 || '', village: o.village, phone: Core.normPhone(o.phone), family: isNaN(fam) ? 0 : fam, cat: cat, ref: o.ref || '', note: note, photo: null, status: 'active', createdAt: now, updatedAt: now });
   });
   S.members = S.members.concat(added); reindex(); touch();
+  if (typeof Sync !== 'undefined') Sync.markMany('members', added.map(function (x) { return x.id; }));
   DB.putMany('members', added).then(function () {
     logAct('CSV থেকে ' + bnNum(added.length) + ' জন সদস্য ইমপোর্ট'); CSVPLAN = null; closeSheet(); toast(bnNum(added.length) + ' জন সদস্য যুক্ত হয়েছে', 'ok'); go('members');
   });
@@ -2230,6 +2634,7 @@ routes.settings = function () {
     ff('name', 'ট্রাস্টের নাম', '<input class="input" name="name" value="' + esc(s.name) + '">') + ff('tagline', 'স্লোগান', '<input class="input" name="tagline" value="' + esc(s.tagline) + '">') +
     ff('opening', 'প্রারম্ভিক তহবিল (৳)', '<input class="input" name="opening" inputmode="numeric" value="' + esc(s.opening) + '">', 'হিসাব শুরুর সময়ের জমা টাকা। আয়-ব্যয় এর ওপর যোগ-বিয়োগ হবে।') +
     '<button class="btn primary block" type="submit">সংরক্ষণ করুন</button></form>' +
+    '<div class="sec"><h2>ক্লাউড সিঙ্ক</h2></div>' + Sync.card() +
     '<div class="sec"><h2>ব্যাকআপ ও ডেটা</h2></div><div class="card form">' +
     '<div class="bk-st ' + (backupDue() ? 'warn' : '') + '">' + ic('shield') + '<div><b>শেষ ব্যাকআপ: ' + last + '</b><small>ডেটা শুধু এই ফোনের ব্রাউজারে থাকে। ফোন/ব্রাউজার ডেটা মুছলে সব হারাবে — তাই নিয়মিত ব্যাকআপ রাখুন (WhatsApp/Drive-এ পাঠিয়ে)।</small></div></div>' +
     '<div class="row2"><button class="btn primary" data-act="backupShare">' + ic('share') + 'ব্যাকআপ পাঠান</button><button class="btn ghost" data-act="backupNow">' + ic('download') + 'ডাউনলোড</button></div>' +
@@ -2248,21 +2653,22 @@ routes.settings = function () {
     e.preventDefault(); var fd = new FormData(e.target);
     S.settings.name = cleanText(fd.get('name')) || DEFAULTS.name; S.settings.tagline = cleanText(fd.get('tagline'));
     var op = parseInt(enD(fd.get('opening')).replace(/[^0-9-]/g, ''), 10); S.settings.opening = isNaN(op) ? 0 : op;
-    saveSettings(); toast('সংরক্ষণ হয়েছে', 'ok');
+    saveSettings(); Sync.markCfg(); toast('সংরক্ষণ হয়েছে', 'ok');
   });
   if (navigator.storage && navigator.storage.persisted) navigator.storage.persisted().then(function (p) { var el = $('#stinfo'); if (el) el.textContent = p ? 'স্থায়ী ✓' : 'সাধারণ (ব্যাকআপ রাখুন)'; });
   else { var el = $('#stinfo'); if (el) el.textContent = 'সাধারণ'; }
 };
 A.installApp = function () { if (deferredInstall) { deferredInstall.prompt(); deferredInstall = null; } };
 A.wipeAll = function () {
-  promptBox('সব ডেটা মুছবেন?', 'সব সদস্য, কার্যক্রম, বিতরণ ও হিসাব <b>স্থায়ীভাবে মুছে যাবে</b>। আগে ব্যাকআপ নিয়ে রাখুন। নিশ্চিত করতে নিচে <b>মুছুন</b> লিখুন।', { ok: 'সব মুছুন', danger: true }).then(function (t) {
+  promptBox('সব ডেটা মুছবেন?', (Sync.loggedIn() ? '<b>ক্লাউডের ডেটা মুছবে না</b> — পরের সিঙ্কে আবার ফিরে আসবে। ' : '') + 'সব সদস্য, কার্যক্রম, বিতরণ ও হিসাব <b>স্থায়ীভাবে মুছে যাবে</b>। আগে ব্যাকআপ নিয়ে রাখুন। নিশ্চিত করতে নিচে <b>মুছুন</b> লিখুন।', { ok: 'সব মুছুন', danger: true }).then(function (t) {
     if (t === null) return; if (cleanText(t) !== 'মুছুন') { toast('"মুছুন" লিখুন', 'err'); return; }
     Promise.all(['members', 'campaigns', 'dist', 'fund', 'log'].map(function (s) { return DB.clear(s); })).then(function () {
-      S.members = []; S.campaigns = []; S.dist = []; S.fund = []; S.log = []; S.settings.changes = 0; saveSettings(); reindex(); toast('সব ডেটা মুছে ফেলা হয়েছে'); go('home');
+      S.members = []; S.campaigns = []; S.dist = []; S.fund = []; S.log = []; S.settings.changes = 0; saveSettings(); reindex(); if (typeof Sync !== 'undefined') Sync.afterWipe(); toast('সব ডেটা মুছে ফেলা হয়েছে'); go('home');
     });
   });
 };
 A.demoData = function () {
+  if (Sync.loggedIn()) { toast('ক্লাউড সিঙ্ক চালু থাকলে নমুনা ডেটা দেওয়া যাবে না', 'err'); return; }
   var F = ['আব্দুল', 'মোহাম্মদ', 'রহিমা', 'সালমা', 'করিম', 'জামাল', 'নাসির', 'ফাতেমা', 'আয়েশা', 'শরিফ', 'হালিমা', 'রফিক', 'মরিয়ম', 'সোলেমান', 'আনোয়ার', 'কুলসুম', 'মজিদ', 'নূরজাহান', 'আলমগীর', 'রোকেয়া'];
   var L = ['উদ্দিন', 'খাতুন', 'বেগম', 'মিয়া', 'হোসেন', 'আক্তার', 'শেখ', 'মন্ডল', 'প্রামানিক', 'সরদার'], V = ['পূর্ব পাড়া', 'পশ্চিম পাড়া', 'মধ্য পাড়া', 'উত্তর পাড়া', 'দক্ষিণ পাড়া', 'বাজারপাড়া'];
   var now = Date.now(), ms = [], i;
@@ -2368,6 +2774,7 @@ function boot() {
     mig.forEach(function (m) { m.nid4 = m.nid4 || Core.last4(m.nid); delete m.nid; });
     if (mig.length) DB.putMany('members', mig);
     reindex();
+    Sync.init(r[5]);
     if (navigator.storage && navigator.storage.persist) { try { navigator.storage.persist(); } catch (e) { } }
     if (S.settings.pinHash) showLock();
     route();
