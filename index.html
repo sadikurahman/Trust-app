@@ -566,6 +566,11 @@ body{background:radial-gradient(760px 380px at 8% -60px,rgba(47,111,224,.13),tra
 .vdone,.bk-st{border-radius:18px}
 @media (prefers-reduced-motion:reduce){.page>*,.hero-hi,.fund-card,.fund-card::after{animation:none!important}}
 }
+
+/* update banner + lock reload */
+.updbar{position:fixed;left:12px;right:12px;top:calc(10px + var(--safe-t));z-index:200;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px 10px 16px;border-radius:18px;background:linear-gradient(135deg,#0a2259,#1a4fb8);color:#fff;font-weight:700;box-shadow:0 16px 30px -10px rgba(4,13,38,.6);border:1px solid rgba(255,255,255,.2);max-width:616px;margin:0 auto}
+.updbar button{padding:8px 14px;border-radius:12px;background:linear-gradient(180deg,#fff,#cfd9ee);color:#0a2259;font-weight:800}
+.lock-in .linkbtn{display:block;margin:8px auto 0}
 </style>
 </head>
 <body data-route="home">
@@ -2535,7 +2540,8 @@ routes.distribute = function (id) {
     var ex = Core.findMember(q, S.members), list = ex ? [ex] : Core.searchMembers(q, activeMembers(), 8);
     if (list.length === 1) showVerify(list[0].id); else if (!list.length) toast('কাউকে পাওয়া যায়নি', 'err');
   });
-  viewCleanup = stopScan; viewRefresh = refreshDist;
+  viewCleanup = function () { stopScan(); D.noAuto = false; }; viewRefresh = refreshDist;
+  if (canScan && !D.noAuto) setTimeout(function () { if ($('#scanbox') && !sheetEl && !D.stream) A.scanStart(); }, 120);
   refreshDist();
 };
 /* Opened by scanning the card's QR with the phone's normal camera (iPhone / any phone): #v/MHT-0001 */
@@ -2618,6 +2624,7 @@ A.addDeliver = function (el) {
 
 /* ---------- Camera scanner: BarcodeDetector where available (Android Chrome), built-in decoder otherwise (iPhone Safari) ---------- */
 A.scanStart = function () {
+  if (D.stream) return;
   if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { toast('এই ব্রাউজারে ক্যামেরা চলে না — আইডি লিখুন', 'err'); return; }
   D.det = null;
   if ('BarcodeDetector' in window) { try { D.det = new BarcodeDetector({ formats: ['qr_code'] }); } catch (e) { D.det = null; } }
@@ -2627,7 +2634,7 @@ A.scanStart = function () {
     var v = $('#cam'); if (!v) { stopScan(); return; }
     v.srcObject = stream;
     return v.play().then(function () { $('#scanbox').classList.add('on'); scanLoop(); });
-  }).catch(function () { toast('ক্যামেরার অনুমতি দিন অথবা আইডি লিখে যাচাই করুন', 'err'); stopScan(); });
+  }).catch(function () { D.noAuto = true; toast('ক্যামেরার অনুমতি দিন অথবা আইডি লিখে যাচাই করুন', 'err'); stopScan(); });
 };
 function scanLoop() {
   D.raf = requestAnimationFrame(function () {
@@ -2657,7 +2664,7 @@ function stopScan() {
   var v = $('#cam'); if (v) v.srcObject = null;
   var b = $('#scanbox'); if (b) b.classList.remove('on');
 }
-A.scanStop = function () { stopScan(); };
+A.scanStop = function () { D.noAuto = true; stopScan(); };
 
 ;
 /* ================= Reports, printing, ID cards, fund ================= */
@@ -3027,6 +3034,7 @@ routes.settings = function () {
     ff('name', 'ট্রাস্টের নাম', '<input class="input" name="name" value="' + esc(s.name) + '">') + ff('tagline', 'স্লোগান', '<input class="input" name="tagline" value="' + esc(s.tagline) + '">') +
     ff('opening', 'প্রারম্ভিক তহবিল (৳)', '<input class="input" name="opening" inputmode="numeric" value="' + esc(s.opening) + '">', 'হিসাব শুরুর সময়ের জমা টাকা। আয়-ব্যয় এর ওপর যোগ-বিয়োগ হবে।') +
     '<button class="btn primary block" type="submit">সংরক্ষণ করুন</button></form>' +
+    '<div class="sec"><h2>অ্যাপ আপডেট</h2></div><div class="card form"><div class="bk-st">' + ic('shield') + '<div><b>সংস্করণ: ' + esc(verDate()) + '</b><small>নতুন ভার্সন এলে উপরে নিজে জানাবে। না এলে নিচের বাটনে চাপুন — ডেটা মুছবে না।</small></div></div><button class="btn primary block" data-act="reloadApp">' + ic('upload') + 'অ্যাপ রিলোড / আপডেট করুন</button></div>' +
     '<div class="sec"><h2>ক্লাউড সিঙ্ক</h2></div>' + Sync.card() +
     '<div class="sec"><h2>ব্যাকআপ ও ডেটা</h2></div><div class="card form">' +
     '<div class="bk-st ' + (backupDue() ? 'warn' : '') + '">' + ic('shield') + '<div><b>শেষ ব্যাকআপ: ' + last + '</b><small>ডেটা শুধু এই ফোনের ব্রাউজারে থাকে। ফোন/ব্রাউজার ডেটা মুছলে সব হারাবে — তাই নিয়মিত ব্যাকআপ রাখুন (WhatsApp/Drive-এ পাঠিয়ে)।</small></div></div>' +
@@ -3121,7 +3129,7 @@ function showLock() {
   l.innerHTML = '<div class="lock-in">' + logo('lg') + '<h2>' + esc(S.settings.name) + '</h2><p>পিন দিয়ে অ্যাপ খুলুন</p><div class="dots" id="ldots"></div><div class="pad">' +
     [1, 2, 3, 4, 5, 6, 7, 8, 9].map(function (k) { return '<button data-act="lkey" data-k="' + k + '">' + bnD(k) + '</button>'; }).join('') +
     '<button class="ghost" data-act="lkey" data-k="x" aria-label="পরিষ্কার">C</button><button data-act="lkey" data-k="0">' + bnD(0) + '</button><button class="ghost" data-act="lkey" data-k="del" aria-label="মুছুন">⌫</button></div>' +
-    '<button class="linkbtn" data-act="lockForgot">পিন ভুলে গেছেন?</button></div>';
+    '<button class="linkbtn" data-act="lockForgot">পিন ভুলে গেছেন?</button><button class="linkbtn" data-act="reloadApp">↻ অ্যাপ রিলোড করুন</button></div>';
   drawDots();
 }
 function drawDots() { var d = $('#ldots'); if (!d) return; var n = S.settings.pinLen || 4, h = ''; for (var i = 0; i < n; i++) h += '<i class="' + (i < LK.v.length ? 'on' : '') + '"></i>'; d.innerHTML = h; }
@@ -3179,6 +3187,29 @@ function boot() {
     var sp = $('#splash'); if (sp) sp.innerHTML = '<div class="sp-in"><h2>অ্যাপ চালু করা যায়নি</h2><p>' + esc(e && e.message || e) + '</p></div>';
   });
 }
+/* ---------- app update: reload button + new-version banner ---------- */
+var APP_VER = 'mxn7c4sd';
+function verDate() { var t = parseInt(APP_VER, 36); return isNaN(t) ? '' : fmtDateTime(t); }
+A.reloadApp = function () {
+  toast('নতুন ভার্সন আনা হচ্ছে…');
+  var jobs = [];
+  if (window.fetch) ['./', 'index.html', 'sw.js'].forEach(function (u) { jobs.push(fetch(u, { cache: 'reload' }).catch(function () { })); });
+  Promise.all(jobs).then(function () { return navigator.serviceWorker && navigator.serviceWorker.getRegistrations ? navigator.serviceWorker.getRegistrations() : []; })
+    .then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); })
+    .then(function () { return window.caches ? caches.keys().then(function (k) { return Promise.all(k.map(function (x) { return caches.delete(x); })); }) : 0; })
+    .catch(function () { })
+    .then(function () { location.reload(); });
+};
+function checkUpdate() {
+  if (!/^https?:$/.test(location.protocol) || navigator.onLine === false) return;
+  fetch('sw.js', { cache: 'no-store' }).then(function (r) { return r.text(); }).then(function (t) {
+    var m = /const V='mht-([a-z0-9]+)'/.exec(t); if (!m || m[1] === APP_VER || $('#updbar')) return;
+    var b = document.createElement('div'); b.id = 'updbar'; b.className = 'updbar';
+    b.innerHTML = '<span>নতুন ভার্সন এসেছে</span><button data-act="reloadApp">আপডেট করুন</button>'; document.body.appendChild(b);
+  }).catch(function () { });
+}
+setTimeout(checkUpdate, 4000); setInterval(checkUpdate, 600000);
+document.addEventListener('visibilitychange', function () { if (!document.hidden) setTimeout(checkUpdate, 1500); });
 boot();
 
 A.helperPinSet = function () {
