@@ -488,6 +488,84 @@ body.helper .nav{display:none}body.helper #app{padding-bottom:28px}body.helper .
 .syncpill.pend i{background:#f5b942}.syncpill.off i{background:#9aa6bd}.syncpill.bad i{background:#ff6b5e}.syncpill.busy i{background:#6fb1ff;animation:spb 1s infinite}
 @keyframes spb{50%{opacity:.25}}
 body.helper .syncpill{bottom:14px}body.locked .syncpill,body[data-route=select] .syncpill{display:none}
+
+/* ===================== v3 · Premium finish (screen only; print untouched) ===================== */
+@media screen{
+:root{--ease:cubic-bezier(.22,.8,.24,1);--silver:#c9d3e6;--silver-d:#8d9bb8;--lift:0 1px 0 #fff inset,0 2px 4px rgba(10,26,70,.04),0 22px 40px -20px rgba(10,26,70,.30)}
+body{background:radial-gradient(760px 380px at 8% -60px,rgba(47,111,224,.13),transparent 62%),radial-gradient(640px 360px at 100% 8%,rgba(167,179,199,.28),transparent 60%),linear-gradient(#f5f8fd,#e7edf8) fixed;font-feature-settings:"liga","kern";-webkit-font-smoothing:antialiased}
+#view{animation:fadein .28s ease both}
+@keyframes fadein{from{opacity:0}to{opacity:1}}
+@keyframes rise2{from{opacity:0;transform:translateY(14px) scale(.99)}to{opacity:1;transform:none}}
+.page>*,.hero-hi,.fund-card{animation:rise2 .55s var(--ease) both}
+.page>*:nth-child(1){animation-delay:.03s}.page>*:nth-child(2){animation-delay:.08s}.page>*:nth-child(3){animation-delay:.13s}.page>*:nth-child(4){animation-delay:.18s}.page>*:nth-child(5){animation-delay:.23s}.page>*:nth-child(6){animation-delay:.28s}.page>*:nth-child(n+7){animation-delay:.32s}
+.fund-card{animation-delay:.08s}
+
+/* header + hero */
+.top{background:var(--star),radial-gradient(420px 200px at 85% -40%,rgba(120,160,255,.35),transparent 65%),linear-gradient(135deg,#041033,#0f3180 60%,#1d56c4);background-size:64px 64px,100% 100%,100% 100%;border-radius:0 0 28px 28px}
+.top-t h1{font-weight:800;font-size:21px}
+.hero{background:var(--star),radial-gradient(480px 300px at 92% -8%,rgba(150,185,255,.38),transparent 62%),radial-gradient(420px 260px at -10% 40%,rgba(201,211,230,.16),transparent 60%),linear-gradient(165deg,#030b22,#0b2766 52%,#1c58c8);background-size:64px 64px,100% 100%,100% 100%,100% 100%;border-radius:0 0 34px 34px;box-shadow:0 22px 40px -22px rgba(4,13,38,.65)}
+.hero .logo.lg{border:2.5px solid #e3e9f3;box-shadow:0 0 0 5px rgba(227,233,243,.16),0 10px 26px rgba(0,0,0,.45),0 0 28px rgba(110,160,255,.35)}
+.hero-t h1{font-weight:800;letter-spacing:.1px}
+.fund-card{position:relative;overflow:hidden;background:linear-gradient(150deg,rgba(255,255,255,.26),rgba(255,255,255,.05) 55%,rgba(255,255,255,.14));border:1px solid rgba(255,255,255,.38);backdrop-filter:blur(14px) saturate(1.3);-webkit-backdrop-filter:blur(14px) saturate(1.3);box-shadow:0 26px 46px -18px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.45),inset 0 -1px 0 rgba(255,255,255,.08)}
+.fund-card::after{content:"";position:absolute;top:-60%;left:-40%;width:40%;height:220%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.28),transparent);transform:rotate(18deg);animation:sheen 7s ease-in-out 1.2s infinite;pointer-events:none}
+@keyframes sheen{0%,70%{left:-50%}100%{left:130%}}
+.fund-card .fc-top b{font-size:36px;letter-spacing:.3px;font-variant-numeric:tabular-nums}
+.fund-card .fc-row b{font-size:15px;letter-spacing:0}
+.fund-card>span:first-child,.fc-top span{letter-spacing:.3px}
+
+/* surfaces */
+.card,.stat,.qa,.ccard,.mrow-wrap{background:linear-gradient(180deg,#ffffff,#f9fbff);border:1px solid rgba(206,216,236,.85);box-shadow:var(--lift)}
+.card{border-radius:24px}
+.stat{border-radius:22px;transition:transform .2s var(--ease)}
+.stat b{font-weight:800;font-variant-numeric:tabular-nums;color:var(--g800)}
+.stat:active,.qa:active,.ccard:active{transform:scale(.975)}
+.qa{border-radius:24px}
+.qa span{background:linear-gradient(145deg,#ffffff,#d7e3fb);border:1px solid #bccdf0;color:var(--g600);box-shadow:0 10px 18px -8px rgba(26,79,184,.5),inset 0 1px 0 #fff}
+.qa b{font-weight:700;color:var(--g900)}
+.ccard::before{width:6px}
+.ring .rg1{stroke:#9fb2d6}.ring .rg2{stroke:var(--g600);filter:drop-shadow(0 0 3px rgba(26,79,184,.45))}
+.sec h2{font-weight:800;font-size:18px;color:var(--g900)}
+.sec h2::before{width:5px;height:20px;background:linear-gradient(180deg,#2f6fe0,#0a2259)}
+.sec a{font-weight:700;color:var(--g600)}
+
+/* controls */
+.btn{min-height:48px;border-radius:16px;letter-spacing:.2px;font-weight:700}
+.btn.primary{background:linear-gradient(180deg,#2c68dc 0%,#164aaa 55%,#0f3a8a 100%);box-shadow:0 12px 22px -10px rgba(15,58,138,.85),inset 0 1px 0 rgba(255,255,255,.32),inset 0 -2px 0 rgba(0,0,0,.12)}
+.btn.gold{background:linear-gradient(180deg,#f8faff 0%,#d5dded 55%,#b4c2dc 100%);color:#0a2259;border:1px solid #a9b9d6;box-shadow:0 10px 18px -10px rgba(55,80,130,.6),inset 0 1px 0 #fff}
+.btn.ghost{background:linear-gradient(180deg,#fff,#f4f7fd);border:1.5px solid #d3ddf0;box-shadow:0 1px 0 #fff inset,0 6px 12px -8px rgba(10,26,70,.25)}
+.btn.danger{background:linear-gradient(180deg,#d9483a,#a5281c);box-shadow:0 12px 20px -10px rgba(165,40,28,.8),inset 0 1px 0 rgba(255,255,255,.28)}
+.btn:active{transform:scale(.965)}
+.input{border-radius:16px;background:#fff;border:1.5px solid #d3ddf0;box-shadow:inset 0 1px 2px rgba(10,26,70,.05)}
+.input:focus{border-color:#4a7fe6;box-shadow:0 0 0 4px rgba(74,127,230,.18),inset 0 1px 2px rgba(10,26,70,.04)}
+.chip{border:1.5px solid #d3ddf0;font-weight:600}
+.chip.on{background:linear-gradient(180deg,#2c68dc,#0f3a8a);border-color:transparent}
+.tag{font-weight:700}
+.tag.id{background:linear-gradient(180deg,#eef3fd,#dce7fb);border:1px solid #c7d6f3}
+
+/* lists */
+.mrow{padding:13px 14px}
+.mrow:active{background:linear-gradient(90deg,#eef3fd,#f7f9fe)}
+.av{box-shadow:0 0 0 2px #fff,0 0 0 3.5px #b7c5e2,0 6px 12px -2px rgba(10,26,70,.25)}
+.av.ini{background:linear-gradient(145deg,hsl(var(--h) 70% 94%),hsl(var(--h) 65% 84%));color:hsl(var(--h) 55% 28%)}
+
+/* nav */
+.nav{background:rgba(255,255,255,.78);backdrop-filter:blur(22px) saturate(1.6);-webkit-backdrop-filter:blur(22px) saturate(1.6);border:1px solid rgba(255,255,255,.9);box-shadow:0 18px 40px -12px rgba(4,13,38,.45),0 2px 0 rgba(255,255,255,.8) inset}
+.nav a{font-weight:700;font-size:11px}
+.nav a .ic{transition:transform .25s var(--ease)}.nav a.on .ic{transform:translateY(-1px) scale(1.12)}
+.nav a.on:not(.mid){background:linear-gradient(180deg,#eaf1ff,#d6e3fb);color:var(--g700);box-shadow:inset 0 1px 0 #fff,0 4px 10px -6px rgba(26,79,184,.5)}
+.nav a.mid span{background:linear-gradient(145deg,#ffffff,#b9c7e0);color:#0a2259;border:4px solid #fff;box-shadow:0 14px 26px -6px rgba(15,58,138,.65),0 0 0 1px rgba(150,170,205,.55),inset 0 2px 0 #fff}
+.fab{background:linear-gradient(145deg,#2f6fe0,#0f3a8a);color:#fff;box-shadow:0 16px 28px -8px rgba(15,58,138,.75),inset 0 1px 0 rgba(255,255,255,.35)}
+
+/* sheets, dialogs, toast, pill */
+.sheet{border-radius:32px 32px 0 0;box-shadow:0 -24px 60px rgba(4,13,38,.4);background:linear-gradient(180deg,#fff,#f7f9fe)}
+.grab{background:#cfd8ea;width:46px}
+.sheet-bg{backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+.dlg{border-radius:28px;background:linear-gradient(180deg,#fff,#f6f8fd)}
+.toast{background:rgba(7,26,71,.92);box-shadow:0 14px 30px -8px rgba(4,13,38,.6);border:1px solid rgba(255,255,255,.12);font-weight:600}
+.syncpill{background:rgba(7,26,71,.82);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.18)}
+.vdone,.bk-st{border-radius:18px}
+@media (prefers-reduced-motion:reduce){.page>*,.hero-hi,.fund-card,.fund-card::after{animation:none!important}}
+}
 </style>
 </head>
 <body data-route="home">
@@ -1107,7 +1185,7 @@ var wmark = function (cls) { return '<img class="wm ' + (cls || '') + '" src="' 
 var S = { members: [], campaigns: [], dist: [], fund: [], log: [], settings: {} };
 var X = {};
 var KEYF = { members: 'id', campaigns: 'id', dist: 'key', fund: 'id', log: 'id' };
-var DEFAULTS = { name: 'মাহমুদুল হক ওয়েলফেয়ার ট্রাস্ট', tagline: 'মানবতার সেবায়, মানুষের পাশে', opening: 125750, changes: 0, lastBackup: 0, pinHash: '', pinSalt: '', pinLen: 4, recHash: '', helperHash: '' };
+var DEFAULTS = { name: 'মাহমুদুল হক ওয়েলফেয়ার ট্রাস্ট', tagline: 'মানবতার সেবায়, মানুষের পাশে', opening: 0, changes: 0, lastBackup: 0, pinHash: '', pinSalt: '', pinLen: 4, recHash: '', helperHash: '' };
 
 function reindex() {
   X.mById = new Map(); X.cById = new Map(); X.dByCid = new Map(); X.dByMid = new Map();
@@ -1302,7 +1380,13 @@ var ROLE = 'admin';
 var ADMIN_ONLY = ['addMember', 'editMember', 'memberRemove', 'memberCard', 'newCampaign', 'campEdit', 'campToggle', 'campDelete', 'addFund', 'editFund', 'delFund', 'wipeAll', 'demoData', 'csvGo', 'csvAnalyze', 'importCSV', 'undoDeliver', 'addDeliver', 'pinSet', 'pinOff', 'syncLogin', 'syncLogout', 'syncClearConf', 'helperPinSet', 'helperPinOff', 'backupNow', 'backupShare', 'printCamp', 'csvCamp', 'printMembers', 'csvMembers', 'printBefore', 'csvBefore', 'printAfter', 'csvAfter', 'printCardsGo', 'printFund', 'toggleSel', 'quickType', 'installApp'];
 function setRole(r) { ROLE = r; document.body.classList.toggle('helper', r === 'helper'); }
 var NAVMAP = { home: 'home', members: 'members', campaigns: 'campaigns', campaign: 'campaigns', select: 'campaigns', distribute: 'distribute', v: 'distribute' };
-function view(html) { $('#view').innerHTML = html; }
+function view(html) { $('#view').innerHTML = html; countUp(); }
+function countUp() {
+  $$('[data-count]').forEach(function (el) {
+    var to = Number(el.dataset.count) || 0, money_ = el.dataset.fmt === 'money'; if (!to || !window.requestAnimationFrame) return;
+    var t0 = null, dur = 750; function f(ts) { if (!t0) t0 = ts; var p = Math.min(1, (ts - t0) / dur), e = 1 - Math.pow(1 - p, 3), v = Math.round(to * e); el.textContent = money_ ? money(v) : bnNum(v); if (p < 1) requestAnimationFrame(f); } el.textContent = money_ ? money(0) : bnNum(0); requestAnimationFrame(f);
+  });
+}
 function go(h) { if (location.hash === '#' + h) route(); else location.hash = '#' + h; }
 function route() {
   if (viewCleanup) { try { viewCleanup(); } catch (e) { } viewCleanup = null; }
@@ -1746,10 +1830,10 @@ routes.home = function () {
     '<section class="hero"><div class="hero-row">' + logo('lg') + '<div class="hero-t"><h1>' + esc(S.settings.name) + '</h1><p>' + esc(S.settings.tagline) + '</p></div>' +
     '<a class="icbtn light" href="#settings" aria-label="সেটিংস">' + ic('settings') + '</a></div>' +
     '<div class="hero-hi"><b>' + greeting() + '</b><span>' + fmtDate(Date.now()) + '</span></div>' +
-    '<a class="fund-card" href="#fund"><div class="fc-top"><div><span>ট্রাস্টের মোট তহবিল</span><b>' + money(balance()) + '</b></div><em>' + ic('chevron') + '</em></div>' +
+    '<a class="fund-card" href="#fund"><div class="fc-top"><div><span>ট্রাস্টের মোট তহবিল</span><b data-count="' + balance() + '" data-fmt="money">' + money(balance()) + '</b></div><em>' + ic('chevron') + '</em></div>' +
     '<div class="fc-row"><span class="fc-in">' + ic('download') + '<small>মোট আয়</small><b>' + money(fundIn) + '</b></span><span class="fc-out">' + ic('upload') + '<small>মোট ব্যয়</small><b>' + money(fundOut) + '</b></span></div></a></section>' +
     '<div class="page up">' +
-    '<div class="stats"><div class="stat s1">' + ic('users') + '<b>' + bnNum(act) + '</b><span>সদস্য</span></div><div class="stat s2">' + ic('gift') + '<b>' + bnNum(open.length) + '</b><span>চলমান কার্যক্রম</span></div><div class="stat s3">' + ic('check') + '<b>' + bnNum(todayDel) + '</b><span>আজ বিতরণ</span></div></div>' +
+    '<div class="stats"><div class="stat s1">' + ic('users') + '<b data-count="' + act + '">' + bnNum(act) + '</b><span>সদস্য</span></div><div class="stat s2">' + ic('gift') + '<b data-count="' + open.length + '">' + bnNum(open.length) + '</b><span>চলমান কার্যক্রম</span></div><div class="stat s3">' + ic('check') + '<b data-count="' + todayDel + '">' + bnNum(todayDel) + '</b><span>আজ বিতরণ</span></div></div>' +
     (due ? '<a class="banner warn" href="#settings">' + ic('shield') + '<div><b>ব্যাকআপ নিন</b><small>' + due + ' — ডেটা শুধু এই ফোনে আছে</small></div>' + ic('chevron') + '</a>' : '') +
     (DB.isBroken() ? '<div class="banner bad">' + ic('alert') + '<div><b>ডেটা সংরক্ষণ হচ্ছে না</b><small>ব্রাউজার স্টোরেজ বন্ধ (প্রাইভেট মোড?) — সাধারণ মোডে খুলুন</small></div></div>' : '') +
     '<div class="sec"><h2>চলমান কার্যক্রম</h2><a href="#campaigns">সব দেখুন ' + ic('chevron') + '</a></div>' +
@@ -2770,6 +2854,8 @@ function boot() {
     S.members = r[0]; S.campaigns = r[1]; S.dist = r[2]; S.fund = r[3]; S.log = r[4].sort(function (a, b) { return b.ts - a.ts; });
     var meta = r[5].filter(function (x) { return x.key === 'settings'; })[0];
     S.settings = Object.assign({}, DEFAULTS, meta ? meta.value : {});
+    if (S.settings.opening === 125750 && !S.settings.openMig) { S.settings.opening = 0; S.settings.cfgAt = Date.now(); }
+    S.settings.openMig = 1; saveSettings();
     var mig = S.members.filter(function (m) { return m.nid !== undefined; });
     mig.forEach(function (m) { m.nid4 = m.nid4 || Core.last4(m.nid); delete m.nid; });
     if (mig.length) DB.putMany('members', mig);
