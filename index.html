@@ -430,9 +430,9 @@ body{background:radial-gradient(1200px 500px at 50% -120px,#fbfcff,transparent 7
   .psign{display:grid;grid-template-columns:repeat(3,1fr);gap:10mm;margin-top:20mm;page-break-inside:avoid}
   .psign div{border-top:.3mm solid #111a30;padding-top:1.2mm;text-align:center;font-size:9.5pt;font-weight:600}.psign small{display:block;font-weight:400;color:#65728b;font-size:8pt}
   .pfoot{text-align:center;font-size:8.5pt;color:#65728b;margin-top:8mm}
-  .cards{display:grid;grid-template-columns:repeat(2,85.6mm);gap:2mm 4mm;justify-content:center;align-content:start}
+  .cards{display:grid;grid-template-columns:repeat(2,85.6mm);grid-auto-rows:54mm;gap:5mm;justify-content:center;align-content:start}
   .cards.pg{page-break-after:always;break-after:page}.cards.pg:last-child{page-break-after:auto;break-after:auto}
-  .cards .one{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,85.6mm);gap:4mm}
+  .cards .one{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,85.6mm);gap:5mm}
   .idc{box-shadow:none}
 }
 @media (min-width:700px){.fab{right:calc(50% - 302px)}}
@@ -1486,6 +1486,8 @@ var LOGO_URL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAbgAAAG4CAMAAAAAFA
 (function () { var e = document.getElementById('splogo'); if (e) e.src = LOGO_URL; })();
 var EMBLEM = '<img class="logo" src="' + LOGO_URL + '" alt="">';
 window.__emblem = EMBLEM;
+/* Card QR = plain text (no link): a stranger's phone only shows this note; Core.findMember() reads the MHT-id from it. */
+function qrText(id) { return 'Mahmudul Hoque Welfare Trust | ' + id + ' | App use only'; }
 function scanUrl(id) { return location.href.split('#')[0].split('?')[0].replace(/index\.html$/, '') + '#v/' + id; }
 var logo = function (cls) { return '<img class="logo ' + (cls || '') + '" src="' + LOGO_URL + '" alt="">'; };
 var wmark = function (cls) { return '<img class="wm ' + (cls || '') + '" src="' + LOGO_WM + '" alt="">'; };
@@ -2248,7 +2250,7 @@ function openMemberSheet(id) {
     '<div class="msh-act">' + (m.phone ? '<a class="btn ghost sm" href="tel:' + esc(m.phone) + '">' + ic('phone') + 'কল</a>' : '') +
     '<button class="btn ghost sm" data-act="editMember" data-id="' + esc(m.id) + '">' + ic('edit') + 'সম্পাদনা</button>' +
     '<button class="btn ghost sm" data-act="memberCard" data-id="' + esc(m.id) + '">' + ic('print') + 'কার্ড</button></div>' +
-    '<div class="msh-qr"><div class="qrbox">' + QR.svg(scanUrl(m.id), { margin: 1 }) + '</div><small>এই QR স্ক্যান করলেই সদস্য যাচাই হবে</small></div>' +
+    '<div class="msh-qr"><div class="qrbox">' + QR.svg(qrText(m.id), { margin: 1 }) + '</div><small>এই QR স্ক্যান করলেই সদস্য যাচাই হবে</small></div>' +
     '<dl class="kv">' + kv(Core.relLabel(m), m.father) + kv('লিঙ্গ', m.gender) + kv('NID (শেষ ৪ অঙ্ক)', m.nid4 ? bnD(m.nid4) : '') + kv('গ্রাম ও ঠিকানা', m.village) + kv('মোবাইল', m.phone) +
     kv('পরিবারের সদস্য', m.family ? bnNum(m.family) + ' জন' : '') + kv('পরিচয়ের সূত্র', m.ref) + kv('মন্তব্য', m.note) + kv('নিবন্ধন', fmtDate(m.createdAt)) + '</dl>' +
     '<h4 class="sh-h">সহায়তার ইতিহাস</h4>' +
@@ -2761,8 +2763,8 @@ function cardFront(m) {
 }
 function cardBack(m) {
   return '<div class="idc back">' + wmark() + '<div class="bk-h">' + logo() + '<b>' + esc(S.settings.name) + '</b></div>' +
-    '<div class="bk-m"><div class="bk-q">' + QR.svg(scanUrl(m.id), { margin: 1 }) + '</div>' +
-    '<div class="bk-s"><span class="bk-k">সদস্য আইডি</span><div class="bk-id">' + esc(m.id) + '</div><div class="bk-n">সহায়তা নেওয়ার সময় এই QR স্ক্যান করা হবে। কার্ডটি হস্তান্তরযোগ্য নয়। হারালে ট্রাস্টকে জানান।</div></div></div></div>';
+    '<div class="bk-m"><div class="bk-q">' + QR.svg(qrText(m.id), { margin: 1 }) + '</div>' +
+    '<div class="bk-s"><span class="bk-k">সদস্য আইডি</span><div class="bk-id">' + esc(m.id) + '</div><div class="bk-n">এই QR শুধু ট্রাস্টের নিজস্ব অ্যাপে ব্যবহারযোগ্য। কার্ডটি হস্তান্তরযোগ্য নয়। হারালে ট্রাস্টকে জানান।</div></div></div></div>';
 }
 function cardHTML(m) { return cardFront(m); }
 /* One member: front + back side by side. Many: pages of fronts, then pages of backs (mirrored for double-sided long-edge printing). */
@@ -2771,8 +2773,8 @@ function printCards(list) {
   var html = '';
   if (list.length === 1) html = '<div class="cards"><div class="one">' + cardFront(list[0]) + cardBack(list[0]) + '</div></div>';
   else {
-    for (var i = 0; i < list.length; i += 10) {
-      var ch = list.slice(i, i + 10), bk = ch.slice();
+    for (var i = 0; i < list.length; i += 8) {
+      var ch = list.slice(i, i + 8), bk = ch.slice();
       for (var j = 0; j + 1 < bk.length; j += 2) { var t = bk[j]; bk[j] = bk[j + 1]; bk[j + 1] = t; }
       if (bk.length % 2) { /* odd last row: keep right column empty on back so it lines up */ bk.splice(bk.length - 1, 0, null); }
       html += '<div class="cards pg">' + ch.map(cardFront).join('') + '</div><div class="cards pg">' + bk.map(function (m) { return m ? cardBack(m) : '<div class="idc-blank"></div>'; }).join('') + '</div>';
@@ -2783,12 +2785,12 @@ function printCards(list) {
 var CARD = { scope: 'all' };
 routes.cards = function () {
   var camps = sortedCamps();
-  view(pageHead('আইডি কার্ড প্রিন্ট', 'সামনে ছবি ও তথ্য, পিছনে বড় QR — A4 পাতায় ১০টি', { back: 'more' }) + '<div class="page"><div class="card form">' +
+  view(pageHead('আইডি কার্ড প্রিন্ট', 'সামনে ছবি ও তথ্য, পিছনে বড় QR — A4 পাতায় ৮টি', { back: 'more' }) + '<div class="page"><div class="card form">' +
     '<div class="fld"><span class="fl">কাদের কার্ড?</span><select class="input" data-ch="cscope"><option value="all">সকল সক্রিয় সদস্য (' + bnNum(activeMembers().length) + ' জন)</option>' +
     camps.map(function (c) { return '<option value="c:' + esc(c.id) + '" ' + (CARD.scope === 'c:' + c.id ? 'selected' : '') + '>' + esc(c.name) + ' — নির্বাচিত ' + bnNum(campStats(c).sel) + ' জন</option>'; }).join('') + '</select></div>' +
     '<div class="card-prev" id="cprev"></div>' +
     '<button class="btn primary xl" data-act="printCardsGo">' + ic('print') + 'কার্ড প্রিন্ট করুন</button>' +
-    '<p class="note">' + ic('info') + 'কার্ডের QR স্ক্যান করলেই বিতরণের সময় সদস্যের পরিচয় যাচাই হবে। প্রিন্টের পর কেটে লেমিনেট করা যায়।</p></div></div>');
+    '<p class="note">' + ic('info') + 'কার্ডের QR স্ক্যান করলেই বিতরণের সময় সদস্যের পরিচয় যাচাই হবে। প্রিন্টের পর কেটে লেমিনেট করা যায়।<br><b>দুই পাশে প্রিন্টের নিয়ম:</b> প্রিন্ট সেটিংসে Two-sided চালু করে "Flip on long edge" (লম্বা দিক উল্টানো) বেছে নিন। সাইজ A4, Scale 100%।</p></div></div>');
   renderCardPrev();
 };
 function cardList() {
@@ -3188,7 +3190,7 @@ function boot() {
   });
 }
 /* ---------- app update: reload button + new-version banner ---------- */
-var APP_VER = 'mxn7c4sd';
+var APP_VER = 'mxr3417i';
 function verDate() { var t = parseInt(APP_VER, 36); return isNaN(t) ? '' : fmtDateTime(t); }
 A.reloadApp = function () {
   toast('নতুন ভার্সন আনা হচ্ছে…');
